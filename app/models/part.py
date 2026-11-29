@@ -129,7 +129,39 @@ class Part:
         self.ori_agro = ori_agro
         self.primer_for_seq = primer_for_seq
         self.features = features
-    
+
+    def plasmid_size(self) -> Optional[int]:
+        """
+        Size in bp of the WHOLE plasmid this part is supplied in — what the
+        reaction calculator needs, because you pipette the circular plasmid and
+        1 mol of plasmid is 1 mol of insert.
+
+        The part's own `size` is used when it has one. Parts assembled by this
+        app instead link to the plasmid they live in, whose real length beats
+        any guess (parts made before `size` was recorded have none, so this
+        repairs them). Failing both, the insert is approximated as itself plus a
+        typical MoClo backbone.
+        """
+        try:
+            if self.size:
+                return int(self.size)
+        except (TypeError, ValueError):
+            pass
+        if self.plasmid_id:
+            try:
+                from app.models.final_plasmid import FinalPlasmid
+                linked = FinalPlasmid.get_by_id(self.plasmid_id)
+                if linked is not None and linked.size:
+                    return int(linked.size)
+            except Exception:  # noqa: BLE001
+                pass
+        if self.sequence:
+            n = len(self.sequence)
+            # A small module or filler (a dummy, an end-linker) is supplied in a
+            # full vector; a bigger one already reads as a whole plasmid.
+            return n if n >= 2000 else n + 2500
+        return None
+
     def to_dict(self) -> Dict[str, Any]:
         """
         Convert part to dictionary representation.

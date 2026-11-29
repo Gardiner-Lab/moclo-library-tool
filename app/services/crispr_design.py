@@ -1215,12 +1215,13 @@ def _part_l2_position(part) -> Optional[int]:
 
 def _part_plasmid_size(part) -> Optional[int]:
     """
-    Best-estimate of the TOTAL PLASMID size a part is supplied in — the value the
-    reaction calculator needs (you pipette the whole plasmid; 1 mol plasmid =
-    1 mol insert). Prefer the part's stored `size` (set from the source plasmid),
-    then fall back to the stored sequence length plus a typical MoClo vector
-    backbone (~2500 bp) when only the insert/module sequence is known.
+    Size of the WHOLE plasmid a part is supplied in, for the reaction
+    calculator. The Part model works this out (see Part.plasmid_size); this
+    keeps working for anything part-shaped that is not a Part.
     """
+    getter = getattr(part, 'plasmid_size', None)
+    if callable(getter):
+        return getter()
     size = getattr(part, 'size', None)
     try:
         if size:
@@ -1230,8 +1231,6 @@ def _part_plasmid_size(part) -> Optional[int]:
     seq = getattr(part, 'sequence', None)
     if seq:
         n = len(seq)
-        # Small module/filler sequences (dummies, end-linkers) are supplied in a
-        # full vector; approximate the plasmid as insert + typical backbone.
         return n if n >= 2000 else n + 2500
     return None
 

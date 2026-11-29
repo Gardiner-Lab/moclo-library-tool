@@ -85,3 +85,37 @@ def test_a_plasmids_map_is_served_and_downloads(client):
     assert client.get('/api/plasmids/nothing/map.svg').status_code == 404
     client.post('/api/auth/logout')
     assert client.get(f'/api/plasmids/{p.id}/map.svg').status_code == 401
+
+
+def test_the_image_endpoint_honours_the_map_format_it_offers(client):
+    """
+    The endpoint offers format=circular|linear, but read the value and threw it away, so a
+    linear map was asked for and a circular one came back as though it were what was wanted.
+    """
+    User.create('mapper', 'password123')
+    owner = User.get_by_username('mapper')
+    p = FinalPlasmid.create('pFormat', owner.id, 'bb', ['c1'], SEQ, FEATURES)
+
+    circular = plasmid_map_svg(p.name, p.assembled_sequence, p.features, circular=True)
+    linear = plasmid_map_svg(p.name, p.assembled_sequence, p.features, circular=False)
+
+    # The two really are different drawings, so passing the value through matters.
+    assert circular != linear
+    assert any(t and t.endswith('bp, linear') for t in _texts(linear))
+    assert not any(t and t.endswith('bp, linear') for t in _texts(circular))
+
+
+def test_an_unknown_map_format_is_refused(client):
+    """Anything other than the two offered is refused, rather than quietly drawn as circular."""
+    User.create('mapper2', 'password123')
+    assert client.post('/api/auth/login', json={'username': 'mapper2', 'password': 'password123'}).status_code == 200
+    owner = User.get_by_username('mapper2')
+    p = FinalPlasmid.create('pFormat2', owner.id, 'bb', ['c1'], SEQ, FEATURES)
+
+    r = client.get(f'/api/plasmids/{p.id}/export/image?format=sideways')
+    assert r.status_code == 400, r.get_data(as_text=True)[:200]
+    assert 'circular' in r.get_json()['error'] and 'linear' in r.get_json()['error']
+
+    # An empty format=, as some clients send, means the same as leaving it out: not an error.
+    assert client.get(f'/api/plasmids/{p.id}/export/image?format=').status_code != 400
+    assert client.get(f'/api/plasmids/{p.id}/export/image?format=LINEAR').status_code != 400

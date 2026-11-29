@@ -24,6 +24,27 @@ class AssemblyError(Exception):
     pass
 
 
+def _contributor_name(owner_id: Optional[str]) -> Optional[str]:
+    """
+    A part's ``contributor`` is a username everywhere else it is written, and the ownership
+    check in the parts API compares it against the session username. Assembly had the owner's
+    id to hand and stored that instead, so an assembled part showed a bare UUID on screen and
+    its own owner failed the check that lets them edit or delete it.
+
+    Falls back to the id when no user matches, so an assembly never fails over a display name.
+    """
+    if not owner_id:
+        return owner_id
+    try:
+        from app.models.user import User
+        user = User.get_by_id(owner_id)
+        if user is not None and user.username:
+            return user.username
+    except Exception:
+        pass
+    return owner_id
+
+
 def backbone_slots(backbone) -> List[Dict[str, Any]]:
     """Resolve a backbone's cassette-insertion slots.
 
@@ -371,12 +392,15 @@ def assemble_plasmid(
                 sequence=assembled_sequence,
                 overhang_5prime=overhang_5prime,
                 overhang_3prime=overhang_3prime,
-                contributor=owner_id,
+                contributor=_contributor_name(owner_id),
                 lab_source=f"Assembled from {backbone.name}",
                 level=str(moclo_level),
                 comments=assembly_lineage,
                 features=insert_features,
-                plasmid_id=plasmid.id
+                plasmid_id=plasmid.id,
+                # Full size of the plasmid this part is supplied in, for the
+                # reaction calculator (see assemble_level1_guide_plasmid).
+                size=len(assembled_sequence)
             )
             
             # Store reference to the part in plasmid metadata
@@ -1211,13 +1235,20 @@ def assemble_level1_guide_plasmid(
             overhang_5prime=l2_overhang_5prime,
             overhang_3prime=l2_overhang_3prime,
             lab_source=f"Assembled from {backbone.name}",
-            contributor=owner_id,
+            contributor=_contributor_name(owner_id),
             description=f"Level 1 tRNA-sgRNA guide unit (position {position})",
             level='1',
             unit='gRNA-array',
             comments=comments,
             plasmid_id=plasmid.id,
             features=part_features,
+            # The part's `sequence` is only the BpiI-released insert, but the
+            # reaction calculator needs the size of the whole plasmid this unit
+            # is supplied in (you pipette the circular Level 1 plasmid; 1 mol
+            # plasmid = 1 mol insert). Without this the calculator fell back to
+            # "insert + 2500 bp guess" and reported a size that did not match
+            # the Level 1 construct.
+            size=len(assembled),
         )
         plasmid.metadata['created_part_id'] = l1_part.id
         plasmid.update()

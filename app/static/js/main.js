@@ -190,3 +190,17 @@ function modalActionsBar(header) {
     return bar;
 }
 window.modalActionsBar = modalActionsBar;
+
+/**
+ * Text as text: anything written by a person (a part name, a description, a message echoed
+ * back by the server) must go through this before being put into innerHTML, or markup in it
+ * becomes part of the page. Several pages carry their own copy of this; this one is loaded
+ * on every page, so a page that has no copy of its own still has it.
+ *
+ * A missing value reads as nothing, not as the word "undefined".
+ */
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text == null ? '' : String(text);
+    return div.innerHTML;
+}

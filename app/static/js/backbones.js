@@ -237,12 +237,41 @@ function applyFilter() {
 /**
  * Render backbones list
  */
+/**
+ * Wire the card buttons once, on the container. The cards themselves are replaced on every
+ * search and refresh, so a listener per button would have to be re-attached each time;
+ * the container survives, so one delegated listener serves every card it will ever hold.
+ */
+function wireBackboneCardActions(container) {
+    if (container.dataset.actionsWired) return;
+    container.dataset.actionsWired = '1';
+    container.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-action]');
+        if (!button || !container.contains(button)) return;
+        const card = button.closest('.backbone-card');
+        if (!card) return;
+        const id = card.dataset.backboneId;
+        switch (button.dataset.action) {
+            case 'view':
+                viewBackbone(id);
+                break;
+            case 'compatible':
+                viewCompatibleCassettes(id);
+                break;
+            case 'delete':
+                deleteBackbone(id, card.dataset.backboneName || '');
+                break;
+        }
+    });
+}
+
 function renderBackbones() {
     const container = document.getElementById('backbonesContainer');
     const emptyState = document.getElementById('emptyState');
-    
+
+    wireBackboneCardActions(container);
     container.innerHTML = '';
-    
+
     if (filteredBackbones.length === 0) {
         container.style.display = 'none';
         emptyState.style.display = 'block';
@@ -268,92 +297,94 @@ function createBackboneCard(backbone) {
     const card = document.createElement('div');
     card.className = 'backbone-card';
     
-    const slotsText = backbone.cassette_slots === 1 ? '1 slot' : `${backbone.cassette_slots} slots`;
+    // A "slot" is one place a cassette drops into, worked out from the overhang pairs found in
+    // the backbone's sequence. None found reads as "no slots found" rather than a bare "0 slots",
+    // which looked like a property of the vector instead of something to go and fix.
+    const slots = backbone.cassette_slots;
+    const slotsText = slots === 1 ? '1 cassette slot'
+        : slots > 1 ? `${slots} cassette slots`
+        : 'no slots found';
+    const slotsHelp = slots > 0
+        ? `Takes ${slots} cassette${slots === 1 ? '' : 's'}, one per pair of overhangs found in its sequence`
+        : 'No overhang pairs were found in the sequence of this backbone, so nothing can be assembled into it yet. '
+          + 'An admin can re-scan overhangs from the top of this page.';
     
     // Build badges
     let badges = `
-        <span class="badge badge-primary">${slotsText}</span>
-        <span class="badge badge-secondary">${backbone.size} bp</span>
+        <span class="badge ${slots > 0 ? 'badge-primary' : 'badge-muted'}" title="${escapeHtml(slotsHelp)}">${slotsText}</span>
+        <span class="badge badge-secondary">${escapeHtml(backbone.size)} bp</span>
     `;
-    
+
     if (backbone.level) {
-        badges += `<span class="badge badge-info">Level ${backbone.level}</span>`;
+        badges += `<span class="badge badge-info">Level ${escapeHtml(backbone.level)}</span>`;
     }
-    
+
     if (backbone.antibiotic) {
-        badges += `<span class="badge badge-warning">${backbone.antibiotic}</span>`;
+        badges += `<span class="badge badge-warning">${escapeHtml(backbone.antibiotic)}</span>`;
     }
-    
-    // Build metadata section
-    let metaItems = `
+
+    // Build metadata section. One row per fact, so the labels line up in a column instead of
+    // the whole lot running together on one line.
+    const metaRow = (label, value) => `
         <div class="meta-item">
-            <span class="meta-label">Created:</span>
-            <span class="meta-value">${formatDate(backbone.created_at)}</span>
+            <span class="meta-label">${escapeHtml(label)}</span>
+            <span class="meta-value">${escapeHtml(value)}</span>
         </div>
     `;
-    
+
+    let metaItems = metaRow('Created', formatDate(backbone.created_at));
+
     if (backbone.plasmid_id) {
-        metaItems += `
-            <div class="meta-item">
-                <span class="meta-label">Plasmid ID:</span>
-                <span class="meta-value">${backbone.plasmid_id}</span>
-            </div>
-        `;
+        metaItems += metaRow('Plasmid ID', backbone.plasmid_id);
     }
-    
+
     if (backbone.ori_ecoli) {
-        metaItems += `
-            <div class="meta-item">
-                <span class="meta-label">Ori (E. coli):</span>
-                <span class="meta-value">${backbone.ori_ecoli}</span>
-            </div>
-        `;
+        metaItems += metaRow('Ori (E. coli)', backbone.ori_ecoli);
     }
-    
+
     if (backbone.ori_agro && backbone.ori_agro !== '-') {
-        metaItems += `
-            <div class="meta-item">
-                <span class="meta-label">Ori (Agro):</span>
-                <span class="meta-value">${backbone.ori_agro}</span>
-            </div>
-        `;
+        metaItems += metaRow('Ori (Agro)', backbone.ori_agro);
     }
-    
+
     if (backbone.location_80) {
-        metaItems += `
-            <div class="meta-item">
-                <span class="meta-label">Location:</span>
-                <span class="meta-value">Freezer ${backbone.location_80}</span>
-            </div>
-        `;
+        metaItems += metaRow('Location', `Freezer ${backbone.location_80}`);
     }
     
     card.innerHTML = `
         <div class="backbone-card-header">
-            <h3>${backbone.name}</h3>
+            <h3>${escapeHtml(backbone.name)}</h3>
             <div class="backbone-card-badges">
                 ${badges}
             </div>
         </div>
         <div class="backbone-card-body">
-            <p class="backbone-description">${backbone.description || 'No description'}</p>
+            <p class="backbone-description">${escapeHtml(backbone.description || 'No description')}</p>
             <div class="backbone-meta">
                 ${metaItems}
             </div>
         </div>
         <div class="backbone-card-actions">
-            <button class="btn btn-sm btn-primary" onclick="viewBackbone('${backbone.id}')">
+            <button class="btn btn-sm btn-primary" data-action="view">
                 View Details
             </button>
-            <button class="btn btn-sm btn-secondary" onclick="viewCompatibleCassettes('${backbone.id}')">
+            <button class="btn btn-sm btn-secondary" data-action="compatible">
                 Compatible Cassettes
             </button>
-            <button class="btn btn-sm btn-danger" onclick="deleteBackbone('${backbone.id}', '${escapeHtml(backbone.name)}')">
+            <button class="btn btn-sm btn-quiet-danger" data-action="delete">
                 Delete
             </button>
         </div>
     `;
-    
+
+    // The name and id travel on the card as data, read by the delegated listener on the
+    // container. They used to be pasted into an onclick="" as JavaScript string literals,
+    // where escapeHtml turned an apostrophe into &#39; -- which the attribute decodes back
+    // to ' BEFORE the script is parsed, so a backbone called "Mary's vector" broke its own
+    // buttons, and a crafted name was running in a script context rather than a text one.
+    // Set through dataset, so no escaping is involved anywhere.
+    card.dataset.backboneId = backbone.id;
+    card.dataset.backboneName = backbone.name == null ? '' : backbone.name;
+
     return card;
 }
 
@@ -452,7 +483,7 @@ function showBackboneModal(backbone) {
                 ${backbone.contributor ? `
                 <div class="detail-item">
                     <span class="detail-label">Contributor:</span>
-                    <span class="detail-value">${backbone.contributor}</span>
+                    <span class="detail-value">${escapeHtml(backbone.contributor)}</span>
                 </div>
                 ` : ''}
                 ${backbone.donor_organism ? `
@@ -464,7 +495,7 @@ function showBackboneModal(backbone) {
                 ${backbone.lab_source ? `
                 <div class="detail-item">
                     <span class="detail-label">Lab Source:</span>
-                    <span class="detail-value">${backbone.lab_source}</span>
+                    <span class="detail-value">${escapeHtml(backbone.lab_source)}</span>
                 </div>
                 ` : ''}
                 ${backbone.overhang_5prime ? `
@@ -522,40 +553,64 @@ function showBackboneModal(backbone) {
                 </div>
                 ` : ''}
             </div>
-            ${backbone.description ? `<p class="detail-description">${backbone.description}</p>` : ''}
+            ${backbone.description ? `<p class="detail-description long-text">${escapeHtml(backbone.description)}</p>` : ''}
         </div>
     `;
     
-    // Restriction sites
+    // Cassette slots. Each entry is a slot -- a PAIR of cut sites with the insert between
+    // them -- not a single site, so there is no slot.position or slot.strand to show. The two
+    // positions live under site_5prime/site_3prime, and only one of the two scanners fills in
+    // a top-level enzyme, so fall back to the site's own.
     if (backbone.restriction_sites && backbone.restriction_sites.length > 0) {
         html += `
             <div class="detail-section">
-                <h3>Restriction Sites (${backbone.restriction_sites.length})</h3>
-                <div class="sites-list">
+                <h3>Cassette Slots (${backbone.restriction_sites.length})</h3>
+                <div class="slots-list">
         `;
-        
-        backbone.restriction_sites.forEach(site => {
+
+        backbone.restriction_sites.forEach((slot, i) => {
+            const five = slot.site_5prime || {};
+            const three = slot.site_3prime || {};
+            const enzyme = slot.enzyme || five.enzyme || three.enzyme;
+            const oh5 = slot.expected_overhang_5prime || slot.overhang_5prime;
+            const oh3 = slot.expected_overhang_3prime || slot.overhang_3prime;
+            const cut = (site) => site.position == null
+                ? null
+                : escapeHtml(site.position) + (site.strand ? ` <span class="slot-strand">(${escapeHtml(site.strand)})</span>` : '');
+            const cuts = [cut(five), cut(three)].filter(Boolean);
+
             html += `
-                <div class="site-item">
-                    <span class="site-enzyme">${site.enzyme}</span>
-                    <span class="site-position">Position: ${site.position}</span>
-                    <span class="site-strand">${site.strand}</span>
-                    ${site.slot_number ? `<span class="site-slot">Slot ${site.slot_number}</span>` : ''}
+                <div class="slot-item">
+                    <div class="slot-head">
+                        <span class="badge badge-primary">Slot ${escapeHtml(slot.slot_number != null ? slot.slot_number : i + 1)}</span>
+                        ${enzyme ? `<span class="badge badge-secondary">${escapeHtml(enzyme)}</span>` : ''}
+                    </div>
+                    <div class="slot-facts">
+                        ${oh5 ? `<div><span class="slot-label">5&prime; overhang</span><code>${escapeHtml(oh5)}</code></div>` : ''}
+                        ${oh3 ? `<div><span class="slot-label">3&prime; overhang</span><code>${escapeHtml(oh3)}</code></div>` : ''}
+                        ${cuts.length ? `<div><span class="slot-label">Cut ${cuts.length > 1 ? 'sites' : 'site'}</span>${cuts.join(' and ')}</div>` : ''}
+                        ${slot.insertion_start != null && slot.insertion_end != null
+                            ? `<div><span class="slot-label">Cassette sits at</span>${escapeHtml(slot.insertion_start)}&ndash;${escapeHtml(slot.insertion_end)}`
+                              + `${slot.insertion_length != null ? ` <span class="slot-strand">(${escapeHtml(slot.insertion_length)} bp replaced)</span>` : ''}</div>`
+                            : ''}
+                    </div>
                 </div>
             `;
         });
-        
+
         html += `
                 </div>
             </div>
         `;
     }
-    
+
     // Features
     if (backbone.genbank_data && backbone.genbank_data.features && backbone.genbank_data.features.length > 0) {
+        // Folded away unless short, so the buttons under the list stay within reach.
         html += `
             <div class="detail-section">
-                <h3>Features (${backbone.genbank_data.features.length})</h3>
+                <details class="feature-fold"${backbone.genbank_data.features.length <= 8 ? ' open' : ''}>
+                    <summary><h3>Features <span class="fold-count">${backbone.genbank_data.features.length}</span></h3></summary>
                 <div class="features-list">
         `;
         
@@ -563,15 +618,16 @@ function showBackboneModal(backbone) {
         backbone.genbank_data.features.forEach(feature => {
             html += `
                 <div class="feature-item">
-                    <span class="feature-type">${feature.type}</span>
-                    <span class="feature-label">${feature.label || 'Unnamed'}</span>
-                    <span class="feature-position">${feature.start}-${feature.end}</span>
+                    <span class="feature-type">${escapeHtml(feature.type)}</span>
+                    <span class="feature-label">${escapeHtml(feature.label || 'Unnamed')}</span>
+                    <span class="feature-position">${escapeHtml(feature.start)}-${escapeHtml(feature.end)}</span>
                 </div>
             `;
         });
         
         html += `
                 </div>
+                </details>
             </div>
         `;
     }
@@ -642,7 +698,7 @@ async function viewCompatibleCassettes(backboneId) {
     } catch (error) {
         content.innerHTML = `
             <div class="error-state">
-                <p class="error-message">Failed to load compatible cassettes: ${error.message}</p>
+                <p class="error-message">Failed to load compatible cassettes: ${escapeHtml(error.message)}</p>
                 <button class="btn btn-primary" onclick="viewCompatibleCassettes('${backboneId}')">
                     Try Again
                 </button>
@@ -736,7 +792,8 @@ function closeCompatibleCassettes() {
  */
 function escapeHtml(text) {
     const div = document.createElement('div');
-    div.textContent = text;
+    // A missing value reads as nothing, not as the word "undefined".
+    div.textContent = text == null ? '' : String(text);
     return div.innerHTML;
 }
 

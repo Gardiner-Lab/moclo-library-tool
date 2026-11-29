@@ -138,3 +138,36 @@ def test_standalone_keeps_its_own_dashboards(monkeypatch, client):
     client.post('/api/auth/login', json={'username': 'alice', 'password': 'password123'})
     page = client.get('/dashboard?embed=1').get_data(as_text=True)
     assert 'class="tt-bar"' in page and 'acc-save' in page
+
+
+def test_a_part_added_by_hand_keeps_the_level_it_was_given(suite, client):
+    """
+    The upload form offers a MoClo level, and it decides where the part can be used:
+    the level filter, and which parts the CRISPR designer will offer as Level 1.
+    The route read the level but never stored it, so a hand-added part had none.
+    """
+    made = client.post('/api/parts', headers=as_user('alice'), json={
+        'name': 'hand added L1', 'part_type': 'Coding',
+        'sequence': 'TGCA' + 'ATGGTGAGCAAGGGCGAGGAG' + 'GCAA',
+        'overhang_5prime': 'TGCA', 'overhang_3prime': 'GCAA',
+        'lab_source': 'Gardiner Lab', 'level': '1',
+    })
+
+    assert made.status_code == 201, made.get_json()
+    assert made.get_json()['part']['level'] == '1'
+
+    listed = client.get('/api/parts', headers=as_user('alice')).get_json()['parts']
+    assert next(p for p in listed if p['name'] == 'hand added L1')['level'] == '1'
+
+
+def test_a_part_added_without_a_level_still_has_none(suite, client):
+    """Leaving the level unchosen is allowed, and does not invent one."""
+    made = client.post('/api/parts', headers=as_user('alice'), json={
+        'name': 'hand added no level', 'part_type': 'Coding',
+        'sequence': 'TGCA' + 'ATGGTGAGCAAGGGCGAGGAG' + 'GCAA',
+        'overhang_5prime': 'TGCA', 'overhang_3prime': 'GCAA',
+        'lab_source': 'Gardiner Lab',
+    })
+
+    assert made.status_code == 201, made.get_json()
+    assert made.get_json()['part'].get('level') in (None, '')

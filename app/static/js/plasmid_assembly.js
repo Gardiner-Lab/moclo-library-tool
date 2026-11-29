@@ -52,7 +52,7 @@ async function loadBackbones() {
     } catch (error) {
         container.innerHTML = `
             <div class="error-state">
-                <div class="error-message">Failed to load backbones: ${error.message}</div>
+                <div class="error-message">Failed to load backbones: ${escapeHtml(error.message)}</div>
                 <button class="btn btn-primary" onclick="loadBackbones()">Try Again</button>
             </div>
         `;
@@ -138,7 +138,7 @@ async function loadCompatibleCassettes() {
     } catch (error) {
         container.innerHTML = `
             <div class="error-state">
-                <div class="error-message">Failed to load cassettes: ${error.message}</div>
+                <div class="error-message">Failed to load cassettes: ${escapeHtml(error.message)}</div>
             </div>
         `;
     }
@@ -364,7 +364,7 @@ async function simulateAssembly() {
     } catch (error) {
         messagesContainer.innerHTML = `
             <div class="compatibility-error">
-                <strong>Simulation Failed:</strong> ${error.message}
+                <strong>Simulation Failed:</strong> ${escapeHtml(error.message)}
             </div>
         `;
         simulationResult = null;
@@ -453,7 +453,7 @@ async function performAssembly() {
     } catch (error) {
         content.innerHTML = `
             <div class="error-state">
-                <div class="error-message">Assembly failed: ${error.message}</div>
+                <div class="error-message">Assembly failed: ${escapeHtml(error.message)}</div>
                 <button class="btn btn-primary" onclick="closeAssemblyResult()">Close</button>
             </div>
         `;
@@ -976,7 +976,8 @@ function resetAssembly() {
  */
 function escapeHtml(text) {
     const div = document.createElement('div');
-    div.textContent = text;
+    // A missing value reads as nothing, not as the word "undefined".
+    div.textContent = text == null ? '' : String(text);
     return div.innerHTML;
 }
 

@@ -87,11 +87,18 @@
         // Water: whatever is left over. A sliver of water cannot be pipetted
         // either; a larger reaction leaves more of it.
         const water = totalVolume - fixedTotal - dnaTotal;
-        if (tooSmall(water)) {
+        // Not enough room for the water, or none at all. `tooSmall` only catches a positive
+        // sliver, so nothing here may lean on it: when the DNA alone fills or overruns the
+        // reaction the water comes out zero or negative, and that mix cannot be made either.
+        if (tooSmall(water) || water <= EPS) {
             // Water grows by (1 - fixedTotal/totalVolume) per µL of reaction.
             const perUl = 1 - fixedTotal / totalVolume;
             if (perUl > EPS) needVolume((MIN_PIPETTE_UL + dnaTotal) / perUl);
-            problems.push(`MQ Water: ${fmt(water)} µL is below the ${MIN_PIPETTE_UL} µL that can be pipetted.`);
+            problems.push(water < -EPS
+                ? `The DNA alone comes to ${fmt(dnaTotal)} µL, which is more than the whole `
+                  + `${fmt(totalVolume)} µL reaction once the reagents are in: it is over by `
+                  + `${fmt(-water)} µL.`
+                : `MQ Water: ${fmt(water)} µL is below the ${MIN_PIPETTE_UL} µL that can be pipetted.`);
         }
 
         if (minTotal !== null) {

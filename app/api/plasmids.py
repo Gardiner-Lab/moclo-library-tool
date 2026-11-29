@@ -453,6 +453,31 @@ def update_plasmid(user, plasmid_id):
         return jsonify({'error': 'Internal server error', 'message': str(e)}), 500
 
 
+@plasmids_bp.route('/<plasmid_id>/dependents', methods=['GET'])
+@require_auth
+def plasmid_dependents(user, plasmid_id):
+    """
+    What would be left pointing at nothing if this plasmid were deleted.
+
+    Parts are kept in their own database and name the plasmid they were cut
+    from by id, so deleting it leaves them dangling. This lets the page warn
+    about that, and name the parts, before anything is deleted.
+
+    Response (200 OK):
+        {"parts": [{"id": ..., "name": ...}]}
+    """
+    try:
+        plasmid = FinalPlasmid.get_by_id(plasmid_id)
+        if plasmid is None:
+            return jsonify({'error': 'Not found',
+                            'message': f'Plasmid {plasmid_id} not found'}), 404
+        if not library_access.Viewer(user).sees_plasmid(plasmid):
+            return library_access.refused()
+        return jsonify({'parts': plasmid.dependent_parts()}), 200
+    except Exception as e:
+        return jsonify({'error': 'Internal server error', 'message': str(e)}), 500
+
+
 @plasmids_bp.route('/<plasmid_id>', methods=['DELETE'])
 @require_auth
 def delete_plasmid(user, plasmid_id):
@@ -712,7 +737,8 @@ def export_image(user, plasmid_id):
         
         # Get parameters
         width = request.args.get('width', default=800, type=int)
-        map_format = request.args.get('format', default='circular')
+        # An empty format=, as some clients send, means the same as leaving it out.
+        map_format = (request.args.get('format') or 'circular').strip().lower()
         include_cassettes = request.args.get('include_cassettes', default='true').lower() == 'true'
         
         # Validate width
@@ -720,9 +746,17 @@ def export_image(user, plasmid_id):
             return jsonify({
                 'error': 'Width must be between 100 and 4000 pixels'
             }), 400
+
+        # The value used to be read and ignored, so a linear map was asked for and a circular
+        # one came back as though it were what was wanted. The renderer draws both.
+        if map_format not in ('circular', 'linear'):
+            return jsonify({
+                'error': f"format must be 'circular' or 'linear', not '{map_format}'"
+            }), 400
         
         # The Sequence Editor's map of it (app/services/plasmid_map.py).
-        svg_content = plasmid_map_svg(plasmid.name, plasmid.assembled_sequence, plasmid.features)
+        svg_content = plasmid_map_svg(plasmid.name, plasmid.assembled_sequence, plasmid.features,
+                                      circular=(map_format != 'linear'))
         
         # Convert to PNG
         try:

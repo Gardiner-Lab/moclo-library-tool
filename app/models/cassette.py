@@ -69,8 +69,31 @@ class Cassette:
         if self.translation_data:
             data['translation_data'] = self.translation_data
         if self.parts_metadata:
-            data['parts_metadata'] = self.parts_metadata
+            data['parts_metadata'] = self._parts_metadata_with_sizes()
         return data
+
+    def _parts_metadata_with_sizes(self) -> List[Dict[str, Any]]:
+        """
+        The parts snapshot, with any missing plasmid size filled in from the
+        part itself. The snapshot is frozen at assembly time, and cassettes
+        assembled before the size was recorded hold none; the reaction
+        calculator then fell back to a guess that did not match the construct.
+        Looked up only where it is missing, so a snapshot that has one is left
+        exactly as it was taken.
+        """
+        parts = []
+        for entry in self.parts_metadata:
+            if isinstance(entry, dict) and not entry.get('size') and entry.get('part_id'):
+                try:
+                    from app.models.part import Part
+                    part = Part.get_by_id(entry['part_id'])
+                    size = part.plasmid_size() if part is not None else None
+                    if size:
+                        entry = {**entry, 'size': size}
+                except Exception:  # noqa: BLE001
+                    pass
+            parts.append(entry)
+        return parts
     
     @staticmethod
     def create(

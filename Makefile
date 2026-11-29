@@ -1,4 +1,4 @@
-.PHONY: help setup install test test-cov run docker-build docker-up docker-down clean update update-check update-auto
+.PHONY: help setup install test test-docker test-cov run docker-build docker-up docker-down clean update update-check update-auto
 
 help:
 	@echo "MoClo Library Tool - Available Commands"
@@ -6,6 +6,7 @@ help:
 	@echo "setup        - Create virtual environment and install dependencies"
 	@echo "install      - Install dependencies only"
 	@echo "test         - Run all tests"
+	@echo "test-docker  - Run all tests in a container (includes the JavaScript ones)"
 	@echo "test-cov     - Run tests with coverage report"
 	@echo "run          - Run the Flask application locally"
 	@echo "docker-build - Build Docker image"
@@ -27,6 +28,12 @@ install:
 
 test:
 	./venv/bin/pytest
+
+# Everything, in a container that also carries node, so the tests covering the
+# browser-side JavaScript actually run instead of skipping. This is what CI should use.
+test-docker:
+	docker build --target test -t moclo-library-tool:test .
+	docker run --rm -v "$(CURDIR)":/src -w /src moclo-library-tool:test python -m pytest -q
 
 test-cov:
 	./venv/bin/pytest --cov=app --cov-report=html --cov-report=term

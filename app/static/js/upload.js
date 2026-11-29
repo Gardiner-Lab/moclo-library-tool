@@ -78,6 +78,13 @@ function initManualUploadForm() {
     sequenceInput.addEventListener('input', handleSequenceInput);
     sequenceInput.addEventListener('blur', () => validateSequence(sequenceInput.value));
 
+    // A part is entered with its overhangs at the ends of the sequence, so the two overhang
+    // boxes are filled in from it as you type. Typing in a box yourself takes it off auto,
+    // and the box is left alone from then on (emptying it puts it back on auto).
+    overhang5Input.addEventListener('input', () => { overhang5Input.dataset.typedIn = overhang5Input.value ? '1' : ''; });
+    overhang3Input.addEventListener('input', () => { overhang3Input.dataset.typedIn = overhang3Input.value ? '1' : ''; });
+    sequenceInput.addEventListener('input', fillOverhangsFromSequence);
+
     // Real-time validation for overhangs
     overhang5Input.addEventListener('input', handleOverhangInput);
     overhang5Input.addEventListener('blur', () => validateOverhang(overhang5Input.value, 'overhang5prime'));
@@ -207,7 +214,9 @@ async function handleManualSubmit(event) {
         overhang_5prime: document.getElementById('overhang5prime').value.replace(/\s/g, '').toUpperCase(),
         overhang_3prime: document.getElementById('overhang3prime').value.replace(/\s/g, '').toUpperCase(),
         lab_source: document.getElementById('labSource').value.trim(),
-        description: document.getElementById('description').value.trim() || undefined
+        description: document.getElementById('description').value.trim() || undefined,
+        // Left out when nothing is chosen, so a part keeps having no level rather than being given one.
+        level: document.getElementById('partLevel').value || undefined
     };
     
     // Set loading state
@@ -401,6 +410,26 @@ function handleOverhangInput(event) {
     // Clear error if user is typing
     if (cleaned.length > 0) {
         clearError(input.id + 'Error');
+    }
+}
+
+/**
+ * Put the ends of the sequence into the overhang boxes, which is where a MoClo part
+ * carries them. Only boxes that have not been typed into are filled.
+ */
+function fillOverhangsFromSequence() {
+    const sequence = (document.getElementById('sequence').value || '').replace(/\s/g, '').toUpperCase();
+    const ends = [
+        [document.getElementById('overhang5prime'), sequence.slice(0, 4)],
+        [document.getElementById('overhang3prime'), sequence.slice(-4)],
+    ];
+    for (const [box, end] of ends) {
+        if (!box || box.dataset.typedIn) continue;
+        const fill = sequence.length >= 8 && /^[ATCG]{4}$/.test(end) ? end : '';
+        if (box.value !== fill) {
+            box.value = fill;
+            clearError(`${box.id}Error`);
+        }
     }
 }
 
@@ -1012,6 +1041,7 @@ async function handleBulkSubmit(event) {
  */
 function escapeHtml(text) {
     const div = document.createElement('div');
-    div.textContent = text;
+    // A missing value reads as nothing, not as the word "undefined".
+    div.textContent = text == null ? '' : String(text);
     return div.innerHTML;
 }

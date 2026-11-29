@@ -193,7 +193,8 @@ def upload_part():
                 "overhang_5prime": "string",
                 "overhang_3prime": "string",
                 "lab_source": "string",
-                "description": "string" (optional)
+                "description": "string" (optional),
+                "level": "string" (optional) — "0", "1" or "2"
             }
     
     For GenBank upload:
@@ -318,9 +319,13 @@ def _handle_json_upload():
         overhang_3prime=overhang_3prime,
         lab_source=lab_source,
         contributor=contributor,
-        description=description
+        description=description,
+        # The level was read and validated above but never stored, so a part added by hand
+        # never had one: it could not be found by the level filter, nor offered as a Level 1
+        # part in the CRISPR designer.
+        level=level
     )
-    
+
     resp = {
         'part': part.to_dict(),
         'message': 'Part uploaded successfully',

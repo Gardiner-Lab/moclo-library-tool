@@ -2186,3 +2186,408 @@ a.btn-danger:active {
 }
 .pipette-error p { margin: 0.5rem 0 0; color: inherit; }
 .pipette-error ul { margin: 0.5rem 0 0 1.25rem; padding: 0; }
+
+/* --- MoClo level on a part card ------------------------------------------------
+   The level decides where a part can be used, and the browser filters by it, so it
+   is shown on the card. Outlined rather than filled, so it reads as a different
+   kind of fact from the part type beside it. */
+.type-badge.level-badge {
+    background-color: transparent;
+    color: var(--tt-text, #2b2620);
+    border: 1px solid var(--tt-border, #cfc7bb);
+    margin-left: 0.4rem;
+    font-variant-numeric: tabular-nums;
+}
+.type-badge.level-badge.level-none {
+    color: var(--tt-muted, #6b6257);
+    border-style: dashed;
+}
+
+/* How many parts are shown out of how many there are */
+.part-count {
+    margin: 0 0 1rem;
+    color: var(--tt-muted, #6b6257);
+    font-size: 0.9rem;
+}
+
+/* --- A long list of GenBank annotations, folded ---------------------------------
+   A plasmid can carry dozens. Folded, the heading still says how many there are and
+   what follows the list stays within reach. Short lists open on their own. */
+.feature-fold > summary {
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.feature-fold > summary::-webkit-details-marker { display: none; }
+.feature-fold > summary::before {
+    content: '\25B6';
+    font-size: 0.7em;
+    color: var(--tt-muted, #6b6257);
+    transition: transform 0.15s;
+}
+.feature-fold[open] > summary::before { transform: rotate(90deg); }
+.feature-fold > summary h3 { display: inline; margin: 0; }
+.feature-fold > summary:hover h3 { text-decoration: underline; }
+.fold-count {
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--tt-muted, #6b6257);
+    border: 1px solid var(--tt-border, #cfc7bb);
+    border-radius: 999px;
+    padding: 0 0.5rem;
+    vertical-align: middle;
+}
+
+/* The part's identifier, under the heading that says what the part is */
+.part-identifier {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.8rem;
+    color: var(--tt-muted, #6b6257);
+    margin: -0.35rem 0 0.5rem;
+    overflow-wrap: anywhere;
+}
+
+/* --- Deleting, on a card -------------------------------------------------------
+   Removing a thing is rarely why anyone opened the page, so on a card it is outlined
+   rather than filled: still plainly a delete, and plainly red once reached for, but no
+   longer shouting as loudly as the action people actually came for. Inside a detail
+   view, where deleting is a deliberate choice already made, the filled button stays. */
+.btn.btn-quiet-danger {
+    background-color: transparent;
+    color: var(--tt-danger, #b3261e);
+    border: 1px solid var(--tt-danger, #b3261e);
+}
+.btn.btn-quiet-danger:hover,
+.btn.btn-quiet-danger:focus-visible {
+    background-color: var(--tt-danger, #b3261e);
+    color: #fff;
+}
+
+/* --- Badges on a card ----------------------------------------------------------
+   The small facts at the top of a backbone or plasmid card: how many slots, how long,
+   which level, which antibiotic. They had no styling at all and ran together as one
+   line of plain text ("1 cassette slot 156 bp"). Tinted pills, so each reads as its own
+   fact; soft rather than saturated, so a row of them does not outshout the card's title
+   or compete with the green buttons below. */
+.badge {
+    display: inline-block;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
+    border: 1px solid transparent;
+}
+
+/* The containers, so the pills space out and wrap instead of crowding the heading */
+.backbone-card-badges,
+.plasmid-card-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.35rem;
+}
+
+/* What the thing is for: how many cassettes it takes, how many it holds */
+.badge.badge-primary,
+.badge.badge-success {
+    background-color: var(--tt-green-soft, #e7f3ea);
+    color: var(--tt-green-dark, #226633);
+    border-color: #c9e3d0;
+}
+
+/* Plain measurements, such as a length in bp */
+.badge.badge-secondary {
+    background-color: var(--tt-sunk, #f3efe8);
+    color: var(--tt-muted, #6f665c);
+    border-color: var(--tt-border, #e6dfd4);
+}
+
+/* Which MoClo level, in the plum the suite uses for that kind of label */
+.badge.badge-info {
+    background-color: #f2eaf6;
+    color: var(--tt-booking, #7a4a8f);
+    border-color: #e2d2ea;
+}
+
+/* An antibiotic: something to have on the bench, so it stands out a little more */
+.badge.badge-warning {
+    background-color: var(--tt-warn-soft, #fdf3e1);
+    color: var(--tt-warn, #a15c07);
+    border-color: #f2ddba;
+}
+
+/* A backbone with no usable overhang pairs: a fact to fix, not a feature to advertise */
+.badge.badge-muted {
+    background-color: transparent;
+    color: var(--tt-muted, #6f665c);
+    border: 1px dashed var(--tt-border, #e6dfd4);
+    font-weight: 500;
+}
+
+/* --- Long written text, and the fold it sits in --------------------------------
+   A part's comments hold the whole cloning strategy the designer wrote: many lines,
+   which HTML would otherwise run together into one paragraph. The line breaks are
+   kept, and anything long folds behind its first line. */
+.long-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.text-fold > summary {
+    cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+}
+.text-fold > summary::-webkit-details-marker { display: none; }
+.text-fold > summary::before {
+    content: '\25B6';
+    font-size: 0.65em;
+    color: var(--tt-muted, #6f665c);
+    transition: transform 0.15s;
+    flex: 0 0 auto;
+}
+.text-fold[open] > summary::before { transform: rotate(90deg); }
+.text-fold > summary:hover .fold-preview { text-decoration: underline; }
+/* Closed, the first line stands in for the rest and is cut off rather than wrapping */
+.fold-preview {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--tt-muted, #6f665c);
+}
+.text-fold[open] > summary .fold-preview { visibility: hidden; }
+.text-fold > div.long-text { margin: 0.5rem 0 0 1.1rem; }
+
+/* --- The row of buttons at the foot of a backbone or plasmid card ---------------
+   These had no styling, so the buttons flowed as loose inline boxes and wrapped
+   raggedly. They are one row now: what the card is for on the left, the downloads
+   grouped together, and deleting pushed to the far right away from both. The cards
+   in a row also end at the same place, whatever their description's length. */
+.backbone-card,
+.plasmid-card {
+    display: flex;
+    flex-direction: column;
+}
+
+.backbone-card-actions,
+.plasmid-card-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    margin-top: auto;              /* pinned to the bottom, so the row of cards lines up */
+    padding: 0.85rem var(--card-inset, 1rem);   /* same inset as the bands above it */
+    border-top: 1px solid var(--border-color);
+}
+
+/* What the card is for, on its own row: the way in on the left, deleting far from it */
+.card-actions-main,
+.backbone-card-actions > .btn:first-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.backbone-card-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+/* Deleting sits apart from everything else */
+.card-actions-main .btn-quiet-danger,
+.backbone-card-actions .btn-quiet-danger {
+    margin-left: auto;
+}
+
+/* The formats are one choice, not four actions, so they are quiet and grouped under a
+   label — the same shape the cassette cards use, so all three kinds of card read alike. */
+.card-downloads {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.card-downloads .downloads-label {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    margin-right: 0.15rem;
+}
+
+.btn-download {
+    padding: 0.25rem 0.55rem;
+    font-size: 0.8rem;
+    background-color: transparent;
+    color: var(--text-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 0.3rem;
+    cursor: pointer;
+    transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+}
+
+.btn-download:hover {
+    background-color: var(--primary-color);
+    border-color: var(--primary-color);
+    color: #fff;
+}
+
+/* A backbone's cassette slots. Each is a pair of cut sites with the insert between them,
+   so it needs a small block of its own rather than a run of unlabelled spans. */
+.slots-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+.slot-item {
+    padding: 0.75rem;
+    background-color: var(--bg-color);
+    border: 1px solid var(--tt-border, #cfc7bb);
+    border-radius: 0.375rem;
+}
+.slot-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 0.5rem;
+}
+.slot-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    gap: 0.3rem 1rem;
+    font-size: 0.9rem;
+}
+.slot-facts code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: 0.06em;
+}
+.slot-label {
+    display: inline-block;
+    min-width: 8.5rem;
+    color: var(--tt-muted, #6b6257);
+}
+.slot-strand {
+    color: var(--tt-muted, #6b6257);
+}
+
+/* ---------------------------------------------------------------------------
+   Backbone and plasmid card layout.
+
+   The rules above target an older markup (.backbone-header, .plasmid-name,
+   .backbone-meta-item) that these renderers no longer produce: they build
+   .backbone-card-header / .plasmid-card-header, a plain h3, and
+   .meta-item / .meta-label / .meta-value. Nothing matched, so the title, the
+   badges and the metadata all sat flush against the card edge with no padding
+   at all, while the description alone carried a 20px inset -- which is what
+   made them look cramped and ragged. The cassette cards were fine only
+   because their class names still match their own stylesheet.
+
+   One inset for every band of the card, one rhythm, and the metadata as an
+   aligned label/value column rather than a single run-on line.
+   --------------------------------------------------------------------------- */
+.backbone-card,
+.plasmid-card {
+    --card-inset: 1.15rem;
+}
+
+.backbone-card-header,
+.plasmid-card-header {
+    padding: var(--card-inset) var(--card-inset) 0.85rem;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.backbone-card-header h3,
+.plasmid-card-header h3 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--text-color);
+    overflow-wrap: anywhere;       /* long vector names must not widen the card */
+}
+
+/* The pills belong to the title, so they sit with it rather than drifting */
+.backbone-card-badges,
+.plasmid-card-badges {
+    margin-top: 0.55rem;
+}
+
+.backbone-card-body,
+.plasmid-card-body {
+    padding: 0.9rem var(--card-inset) 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+}
+
+/* The description already had its own padding and rule from the old markup; inside
+   the body that doubled the inset and drew a line across the middle of the card. */
+.backbone-card-body .backbone-description {
+    padding: 0;
+    border-bottom: none;
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+}
+
+/* An aligned two-column list: label, then value. As a row of flex items these
+   ran together ("Created:21-11-2026") with no space between label and value. */
+.backbone-meta,
+.plasmid-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.8125rem;
+    color: var(--text-secondary);
+}
+
+.backbone-meta .meta-item,
+.plasmid-meta .meta-item {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.backbone-meta .meta-label,
+.plasmid-meta .meta-label {
+    flex: 0 0 auto;
+    min-width: 7rem;
+    color: var(--tt-muted, #6b6257);
+}
+
+.backbone-meta .meta-value,
+.plasmid-meta .meta-value {
+    min-width: 0;
+    color: var(--text-color);
+    overflow-wrap: anywhere;
+}
+
+/* The feature pills are a band of their own, not part of the metadata list */
+.plasmid-card-body .plasmid-features {
+    margin-bottom: 0;
+}
+
+/* Cards in a row end level with each other, whatever the description's length */
+.backbone-card-body,
+.plasmid-card-body {
+    flex: 1 1 auto;
+}
+
+/* "+N more" is a count, not another feature, so it reads as a quiet aside */
+.plasmid-features .feature-label-more {
+    background-color: transparent;
+    border: 1px dashed var(--tt-border, #cfc7bb);
+    color: var(--tt-muted, #6b6257);
+    cursor: help;
+}

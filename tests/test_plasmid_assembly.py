@@ -169,3 +169,180 @@ def test_bsai_level1_acceptor_gives_level_1(user):
     pl = assemble_plasmid(bb, [cas], name="p", owner_id=user.id)
     assert pl.metadata["moclo_level"] == 1
     assert all(v == 0 for v in _count_sites(pl.assembled_sequence).values())
+
+
+# --- Reaction-calculator sizes -------------------------------------------------
+# A part's `size` is the size of the PLASMID it is supplied in, which is what the
+# reaction calculator needs (you pipette the whole plasmid; 1 mol plasmid = 1 mol
+# insert). The Level 1 guide unit the CRISPR tool builds stores only the released
+# insert as its `sequence`, so with `size` unset the calculator fell back to an
+# "insert + 2500 bp" guess and reported a Level 1 size that did not match the
+# Level 1 construct.
+
+def _guide_l1_plasmid(user, name="gp"):
+    from app.services.plasmid_assembly import assemble_level1_guide_plasmid
+    bb = _acceptor(user, "GGAG", "CGCT", enzyme="BsaI", name=f"{name}-acc")
+    array = "GGAG" + "TATTAACCGGTTAACCGGAT" * 6 + "CGCT"
+    return assemble_level1_guide_plasmid(
+        backbone=bb, array_sequence=array, position=1, name=name,
+        owner_id=user.id, l2_overhang_5prime="TGCC", l2_overhang_3prime="GCAA",
+    )
+
+
+def test_guide_l1_part_records_the_full_plasmid_size(user):
+    pl = _guide_l1_plasmid(user, name="gp-size")
+    part = Part.get_by_id(pl.metadata["created_part_id"])
+
+    assert part is not None
+    # The stored size is the whole Level 1 plasmid, not the released insert.
+    assert part.size == len(pl.assembled_sequence)
+    assert part.size > len(part.sequence)
+
+
+def test_part_plasmid_size_prefers_the_linked_plasmid_over_a_guess(user):
+    """A part saved before `size` was stored is repaired from its linked plasmid."""
+    from app.services.crispr_design import _part_plasmid_size
+
+    pl = _guide_l1_plasmid(user, name="gp-legacy")
+    part = Part.get_by_id(pl.metadata["created_part_id"])
+
+    part.size = None                      # the legacy state: size never stored
+    assert _part_plasmid_size(part) == len(pl.assembled_sequence)
+    # ...and not the old insert-plus-backbone guess.
+    assert _part_plasmid_size(part) != len(part.sequence) + 2500
+
+
+def test_a_cassette_fills_in_a_part_size_its_snapshot_never_recorded(user):
+    """
+    The reaction calculator in the browser reads the cassette's frozen parts
+    snapshot. Cassettes assembled before the size was recorded hold none, so
+    the calculator guessed a size that did not match the Level 1 construct.
+    """
+    from app.models.cassette import Cassette
+
+    pl = _guide_l1_plasmid(user, name="gp-snapshot")
+    part = Part.get_by_id(pl.metadata["created_part_id"])
+    other = _guide_l1_plasmid(user, name="gp-snapshot-2")
+    part2 = Part.get_by_id(other.metadata["created_part_id"])
+    cassette = Cassette.create(
+        name="legacy cassette", owner_id=user.id, part_ids=[part.id, part2.id],
+        assembled_sequence=part.sequence, level="2",
+        # The legacy snapshot: a part_id, and no size.
+        parts_metadata=[{"part_id": part.id, "part_name": part.name, "size": None},
+                        {"part_id": part2.id, "part_name": part2.name, "size": None}],
+    )
+
+    served = Cassette.get_by_id(cassette.id).to_dict()["parts_metadata"][0]
+
+    assert served["size"] == len(pl.assembled_sequence)
+    assert served["size"] != len(part.sequence) + 2500
+    # What the snapshot did record is untouched.
+    assert served["part_name"] == part.name
+
+
+def test_a_cassette_keeps_a_size_its_snapshot_did_record(user):
+    """A snapshot that has a size is served exactly as it was taken."""
+    from app.models.cassette import Cassette
+
+    pl = _guide_l1_plasmid(user, name="gp-kept")
+    part = Part.get_by_id(pl.metadata["created_part_id"])
+    other = _guide_l1_plasmid(user, name="gp-kept-2")
+    part2 = Part.get_by_id(other.metadata["created_part_id"])
+    cassette = Cassette.create(
+        name="recorded cassette", owner_id=user.id, part_ids=[part.id, part2.id],
+        assembled_sequence=part.sequence, level="2",
+        parts_metadata=[{"part_id": part.id, "part_name": part.name, "size": 1234},
+                        {"part_id": part2.id, "part_name": part2.name, "size": 1234}],
+    )
+
+    served = Cassette.get_by_id(cassette.id).to_dict()["parts_metadata"][0]
+
+    assert served["size"] == 1234
+
+
+def test_deleting_a_plasmid_keeps_the_size_on_the_parts_cut_from_it(user):
+    """
+    Parts are in their own database and keep the id of the plasmid they came
+    from, so deleting a plasmid leaves them pointing at nothing. The size has
+    to be kept on the part, or the reaction calculator falls back to a guess.
+    """
+    pl = _guide_l1_plasmid(user, name="gp-deleted")
+    part = Part.get_by_id(pl.metadata["created_part_id"])
+    real_size = len(pl.assembled_sequence)
+    # The legacy state: the size was never recorded on the part itself.
+    from app.models.parts_database import get_parts_database
+    with get_parts_database().get_connection() as conn:
+        conn.execute("UPDATE parts SET size = NULL WHERE id = ?", (part.id,))
+    assert Part.get_by_id(part.id).size is None
+
+    pl.delete()
+
+    kept = Part.get_by_id(part.id)
+    assert kept.size == real_size
+    assert kept.plasmid_size() == real_size
+    assert kept.plasmid_size() != len(kept.sequence) + 2500
+
+
+def test_a_plasmid_says_which_parts_were_cut_from_it(user):
+    """Before deleting a plasmid, the page asks what depends on it, to warn about."""
+    pl = _guide_l1_plasmid(user, name="gp-dependents")
+    part = Part.get_by_id(pl.metadata["created_part_id"])
+
+    named = pl.dependent_parts()
+
+    assert [p["id"] for p in named] == [part.id]
+    assert named[0]["name"] == part.name
+
+
+def test_a_plasmid_nothing_was_cut_from_lists_no_dependents(user):
+    """Nothing to warn about when no part points at the plasmid."""
+    from app.models.parts_database import get_parts_database
+
+    pl = _guide_l1_plasmid(user, name="gp-no-dependents")
+    # The part it made no longer names this plasmid, so nothing points at it.
+    with get_parts_database().get_connection() as conn:
+        conn.execute("UPDATE parts SET plasmid_id = NULL WHERE plasmid_id = ?", (pl.id,))
+
+    assert pl.dependent_parts() == []
+
+
+# A part's `contributor` is a username everywhere it is written, and the parts API compares it
+# against the session username to decide who may edit or delete. Assembly stored the owner's
+# id instead, so an assembled part showed a bare UUID as its contributor and its own owner was
+# refused by the delete check -- which, unlike the edit check, has no admin bypass.
+
+def test_an_assembled_part_records_its_contributor_by_name_not_id(user):
+    pl = _guide_l1_plasmid(user, name="gp-contrib")
+    part = Part.get_by_id(pl.metadata["created_part_id"])
+
+    assert part.contributor == user.username
+    assert part.contributor != user.id, 'a bare id is shown raw on screen and fails the owner check'
+
+
+def test_an_owner_id_is_resolved_to_a_name_for_both_places_assembly_stores_one(user):
+    """
+    assemble_plasmid() is the other caller, but it only cuts a part when the assembled plasmid
+    carries two sites of the NEXT enzyme, which a minimal fixture acceptor does not -- so the
+    shared resolver is pinned directly, including its fallbacks.
+    """
+    from app.services.plasmid_assembly import _contributor_name
+
+    assert _contributor_name(user.id) == user.username
+    # An id with no user behind it is kept rather than lost, so an assembly never fails here.
+    assert _contributor_name("no-such-user") == "no-such-user"
+    assert _contributor_name(None) is None
+
+
+def test_the_owner_of_an_assembled_part_can_delete_it(client, user):
+    """
+    The end the user actually hit: a 403 saying "you can only delete parts you uploaded" on a
+    part they did upload, because the stored contributor was an id and the check wants a name.
+    """
+    pl = _guide_l1_plasmid(user, name="gp-del")
+    part_id = pl.metadata["created_part_id"]
+
+    assert client.post('/api/auth/login',
+                       json={'username': user.username, 'password': 'password123'}).status_code == 200
+    r = client.delete(f'/api/parts/{part_id}')
+    assert r.status_code == 200, r.get_data(as_text=True)[:300]
+    assert Part.get_by_id(part_id) is None

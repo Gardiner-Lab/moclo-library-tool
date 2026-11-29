@@ -7,6 +7,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.25.0] - 2026-11-29
+
+### Security
+- **What people write is no longer put into the page as markup.** Part, cassette, backbone and
+  plasmid names, descriptions and comments, GenBank feature labels from uploaded files, backbone
+  metadata (antibiotic, origins, freezer location, plasmid ID) and the text of server error
+  messages were all interpolated straight into the page. Parts are shared between labs, so
+  whoever wrote one chose what ran for everybody who looked at it. All of it is escaped now,
+  and a test scans every script for the pattern.
+- **A name is never pasted into a button's handler.** The card buttons built their own
+  `onclick="deletePlasmid('…name…')"`. Escaping turns an apostrophe into `&#39;`, which the
+  browser decodes *before* parsing the script in the attribute — so a backbone called
+  "Mary's vector" broke its own buttons, and a crafted name ran as code rather than showing as
+  text. The id and name travel on the card as data now, read by one listener per list.
+
+### Fixed
+- **A reaction that cannot be made is refused instead of written up as a recipe.** When the DNA
+  came to more than the whole reaction volume, the water came out negative and was reported as
+  a volume to pipette. It now says by how much the DNA overruns, or that the water is below what
+  can be pipetted, and works out the smallest total volume that does work.
+- **A part's size is the whole plasmid it is supplied in.** You pipette the plasmid, not the
+  insert, so the reaction calculator needs the plasmid's length. A Level 1 guide unit stores only
+  the released insert as its sequence, so with the size unset the calculator fell back to an
+  "insert + 2500 bp" guess: a construct of 915 bp was reported as 3335. Sizes are filled in from
+  the linked plasmid where a part never recorded one, including in the cassette snapshots the
+  calculator actually reads.
+- **Deleting a plasmid no longer takes the sizes of the parts cut from it.** Those parts point at
+  the plasmid for their size, so deleting it left them with none. The size is written onto them
+  first, and the warning now names the parts that depend on the plasmid before anything goes.
+- **A backbone's cassette slots are shown instead of "Position: undefined undefined".** The
+  detail view read a position and strand off each entry, but an entry is a *slot* — a pair of cut
+  sites with the insert between them — so there was no single position to read. It now shows the
+  slot's enzyme, both overhangs, both cut sites and where the cassette sits, and nothing in that
+  block was styled at all before.
+- **An assembled part records who made it by name.** Assembly stored the owner's id where every
+  other path stores a username, so the part showed a bare UUID as its contributor — and the
+  delete check compares against the username and, unlike the edit check, has no admin bypass, so
+  the person who made the part was refused permission to delete it.
+- **A part's MoClo level is saved when the part is created.** The level was read from the form and
+  validated, then dropped, so a part uploaded as Level 1 came back with no level and was not
+  offered where only Level 1 parts can be used.
+- **A plasmid map asked for as linear comes back linear.** The image endpoint offered
+  `format=circular|linear`, read the value and threw it away. An unknown format is now refused
+  rather than quietly drawn as a circle.
+
+### Changed
+- **The backbone and plasmid cards are laid out.** The stylesheet was still addressing an older
+  markup, so the title, the badges and the metadata sat flush against the card edge with no
+  padding at all while the description alone carried an inset. Every band of the card now shares
+  one inset, the metadata reads as an aligned label/value column instead of running together as
+  `Created:21-11-2026`, and the cards in a row end level with each other.
+- **A card shows a sample of a plasmid's features, not all of them.** One construct carries 29,
+  which made that card half again as tall as its neighbours and buried the buttons under a wall
+  of pills. The first eight are shown with a quiet "+21 more"; the full list is in the detail view.
+- **Long annotation and long comments fold away.** A GenBank feature list and the assembly
+  lineage — a couple of thousand characters of it — pushed everything else off the screen. Both
+  are collapsed by default, with a count of what is hidden, and open where they are.
+- **Buttons on a card sit in rows that mean something.** The way in on the left, the download
+  formats grouped and quieter beneath as one choice rather than four actions, and deleting apart
+  from both.
+- **The badges say what a thing is for.** How many cassette slots a backbone has, its level and
+  its resistance, how many parts are shown against how many exist, and a backbone with no slots
+  found says so rather than showing "0 slots" as though it were a property of the vector.
+- **"Fix Compatibility" is now "Re-scan Overhangs"**, is only shown to admins, since it calls an
+  admin-only endpoint, and says what it will do and that nothing is deleted.
+
+### Internal
+- The container is built in stages, so the tests can use node to run the browser-side JavaScript
+  under test while the image that serves the app carries no test tooling. `make test-docker` runs
+  the whole suite that way.
+
 ## [1.24.2] - 2026-11-23
 
 ### Fixed
