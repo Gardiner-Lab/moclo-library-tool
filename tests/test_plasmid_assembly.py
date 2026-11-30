@@ -346,3 +346,81 @@ def test_the_owner_of_an_assembled_part_can_delete_it(client, user):
     r = client.delete(f'/api/parts/{part_id}')
     assert r.status_code == 200, r.get_data(as_text=True)[:300]
     assert Part.get_by_id(part_id) is None
+
+
+# --- The Level 1 part that feeds Level 2 ---------------------------------------
+# A finished Level 1 plasmid is registered as a part so it can be used at Level 2.
+# That part must be the fragment a BpiI digest RELEASES -- the transcription unit
+# between the two inward-facing sites -- and not the whole circular plasmid: the
+# plasmid carries its own BpiI recognition sites and its Level 1 backbone, and
+# both were then spliced into the Level 2 product.
+
+ARM_5 = 'AGCGTCAGGCACTGTGCCTGACGATCAGTACGGCAT'
+ARM_3 = 'ATGCCGTACTGATCGTCAGGCACAGTGCCTGACGCT'
+
+
+def _l1_acceptor(user, l0_oh5, l0_oh3, l2_oh5, l2_oh3, name="l1acc"):
+    """
+    A Level 1 acceptor wired like pICH47751: a BsaI slot that takes Level 0 parts,
+    wrapped in an inward-facing BpiI pair that releases the finished unit with the
+    Level 2 position overhangs for Level 2 assembly.
+    """
+    core = build_moclo_acceptor(l0_oh5, l0_oh3, enzyme="BsaI", arm_5="", arm_3="")
+    seq = (ARM_5 + "GAAGAC" + "AA" + l2_oh5 + core + l2_oh3 + "TT" + "GTCTTC" + ARM_3)
+    return Backbone.create(name=name, owner_id=user.id, sequence=seq,
+                           description="level 1 acceptor", restriction_sites=[],
+                           overhang_5prime=l0_oh5, overhang_3prime=l0_oh3,
+                           contributor=user.username, lab_source="pa")
+
+
+def _l1_plasmid(user, l0_oh5, l0_oh3, l2_oh5, l2_oh3, tag):
+    cas = _l1_cassette(user, l0_oh5, l0_oh3, tag=tag)
+    bb = _l1_acceptor(user, l0_oh5, l0_oh3, l2_oh5, l2_oh3, name=f"{tag}-l1acc")
+    pl = assemble_plasmid(bb, [cas], name=f"{tag}-L1plasmid", owner_id=user.id)
+    return pl, cas
+
+
+def test_the_level_1_part_is_the_released_insert_not_the_whole_plasmid(user):
+    pl, cas = _l1_plasmid(user, "GGAG", "CGCT", "TGCC", "GCAA", tag="u1")
+    assert pl.metadata["moclo_level"] == 1
+
+    part = Part.get_by_id(pl.metadata["created_part_id"])
+    assert part is not None
+
+    # What BpiI releases: the Level 2 overhangs around the assembled unit.
+    assert part.sequence == "TGCC" + cas.assembled_sequence + "GCAA"
+    assert part.overhang_5prime == "TGCC"
+    assert part.overhang_3prime == "GCAA"
+    # No recognition site travels into the next level with the insert.
+    assert _count_sites(part.sequence)["GAAGAC"] == 0
+    assert _count_sites(part.sequence)["GTCTTC"] == 0
+    # The backbone stayed behind.
+    assert len(part.sequence) < len(pl.assembled_sequence)
+    assert ARM_5 not in part.sequence
+    # The reaction calculator still needs the size of the plasmid it is supplied in.
+    assert part.size == len(pl.assembled_sequence)
+
+
+def test_level_2_product_keeps_no_bpii_site(user):
+    pl1, cas1 = _l1_plasmid(user, "GGAG", "CGCT", "TGCC", "GGTA", tag="p1")
+    pl2, cas2 = _l1_plasmid(user, "GGAG", "CGCT", "GGTA", "GCAA", tag="p2")
+    u1 = Part.get_by_id(pl1.metadata["created_part_id"])
+    u2 = Part.get_by_id(pl2.metadata["created_part_id"])
+
+    l2_cassette = create_cassette(name="l2-units", owner_id=user.id, parts=[u1, u2])
+    bb = _acceptor(user, "TGCC", "GCAA", enzyme="BpiI", name="l2acc")
+    l2 = assemble_plasmid(bb, [l2_cassette], name="l2", owner_id=user.id)
+
+    assert l2.metadata["moclo_level"] == 2
+    assert _count_sites(l2.assembled_sequence)["GAAGAC"] == 0
+    assert _count_sites(l2.assembled_sequence)["GTCTTC"] == 0
+    # The exact Golden Gate product: the two units chained on their shared GGTA
+    # fusion site, with nothing of either Level 1 backbone.
+    slot = compute_slot_overhangs(bb.sequence)[0]
+    chained = u1.sequence + u2.sequence[4:]
+    assert l2.assembled_sequence == (
+        bb.sequence[:slot["excise_start"]] + chained[4:-4] + bb.sequence[slot["excise_end"]:]
+    )
+    # Both units' bodies are there (the fixture gives them the same body, so the
+    # shared sequence appears once per unit and no more).
+    assert l2.assembled_sequence.count(cas1.assembled_sequence[4:-4]) == 2

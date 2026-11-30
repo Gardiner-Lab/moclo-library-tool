@@ -328,20 +328,24 @@ def assemble_plasmid(
     # Create part from the assembled plasmid
     try:
         from app.models.part import Part
-        from app.services.restriction_sites import find_moclo_sites
-        
-        # Find restriction sites in the assembled plasmid to determine overhangs
-        # For Level 1: look for BpiI sites (for Level 2 assembly)
-        # For Level 2: look for BsaI sites (for Level 3 assembly, if applicable)
+        from app.services.restriction_sites import released_fragment
+
+        # Digest the finished plasmid with the NEXT level's enzyme and keep what
+        # it releases — that fragment, not the whole circle, is the part.
+        # For Level 1: BpiI (for Level 2 assembly)
+        # For Level 2: BsaI (for Level 3 assembly, if applicable)
         next_enzyme = 'BpiI' if moclo_level == 1 else 'BsaI'
-        sites = find_moclo_sites(assembled_sequence, enzyme=next_enzyme)
-        
-        if len(sites) >= 2:
-            # Extract overhangs from the first and last sites
-            # The plasmid can be used as a part in the next level
-            overhang_5prime = sites[0]['overhang_5prime']
-            overhang_3prime = sites[-1]['overhang_3prime']
-            
+        released = released_fragment(assembled_sequence, enzyme=next_enzyme)
+
+        if released:
+            # The released insert carries its own 4 bp fusion overhangs at both
+            # ends; the recognition sequences stay behind on the backbone. Storing
+            # the whole plasmid instead put the Level 1 backbone AND its BpiI
+            # sites into every Level 2 product assembled from this unit.
+            part_sequence = released['sequence']
+            overhang_5prime = released['overhang_5prime']
+            overhang_3prime = released['overhang_3prime']
+
             # Determine part type based on level
             # Level 1 plasmids become "Coding" parts (transcription units)
             # Level 2+ become "NonCodingOther" (multi-gene constructs)
@@ -366,30 +370,40 @@ def assemble_plasmid(
                 f"Cassettes: {'; '.join(part_components)}."
             )
             
-            # Create the part with features list — only features between the enzyme sites
-            # (the insert region, not backbone features like oriV, AmpR, etc.)
-            insert_start = sites[0]['position']
-            insert_end = sites[-1]['position']
-            
-            # Filter features to only those within the insert region
+            # Carry the annotation over in the RELEASED INSERT's own coordinates:
+            # a part is drawn and exported from its own sequence, so a feature
+            # left on the backbone (oriV, AmpR, the recognition sites) is dropped
+            # and the rest is shifted to where it sits in the insert.
+            plasmid_len = len(assembled_sequence)
+            insert_len = len(part_sequence)
+            frag_start = released['start']
             insert_features = []
             for feat in merged_features:
-                feat_start = feat.get('start', 0)
-                feat_end = feat.get('end', 0)
-                # Feature must be fully or mostly within the insert region
-                if feat_start >= insert_start and feat_end <= insert_end:
-                    insert_features.append(feat)
-                elif feat_start < insert_end and feat_end > insert_start:
-                    # Partially overlapping — include if majority is within insert
-                    overlap = min(feat_end, insert_end) - max(feat_start, insert_start)
-                    feat_length = feat_end - feat_start
-                    if feat_length > 0 and overlap / feat_length > 0.5:
-                        insert_features.append(feat)
-            
+                try:
+                    feat_start = int(feat.get('start', 0))
+                    feat_end = int(feat.get('end', 0))
+                except (TypeError, ValueError):
+                    continue
+                if feat_end <= feat_start:
+                    continue
+                # Shift into insert coordinates, the long way round the origin if
+                # the released fragment wraps it.
+                start = (feat_start - frag_start) % plasmid_len
+                end = start + (feat_end - feat_start)
+                if start >= insert_len:
+                    continue
+                if end > insert_len:
+                    # Straddles the cut: keep it clipped only if most of it is in.
+                    if (insert_len - start) / (end - start) <= 0.5:
+                        continue
+                    end = insert_len
+                insert_features.append({**feat, 'start': start, 'end': end})
+            insert_features.sort(key=lambda f: f.get('start', 0))
+
             new_part = Part.create(
                 name=part_name,
                 part_type=part_type,
-                sequence=assembled_sequence,
+                sequence=part_sequence,
                 overhang_5prime=overhang_5prime,
                 overhang_3prime=overhang_3prime,
                 contributor=_contributor_name(owner_id),

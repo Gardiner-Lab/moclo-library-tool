@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.25.1] - 2026-11-30
+
+### Fixed
+- **The Level 1 unit a Level 2 assembly uses is what BpiI releases, not the whole Level 1
+  plasmid.** A finished plasmid is registered as a part so it can be used at the next level, and
+  that part was given the plasmid's entire circular sequence. So a Level 1 unit carried its own
+  pICH47xxx backbone — ori, marker and both BpiI recognition sites — into the Level 2 product,
+  which came out several kb too long and still cut with BpiI. The part is now the fragment the
+  next level's enzyme releases: the transcription unit between the two inward-facing sites,
+  flanked by its two 4 bp fusion overhangs and nothing else. Its annotation is carried over in
+  the insert's own coordinates, so what stayed on the backbone is left behind, and `size` is
+  still the whole plasmid the unit is supplied in, which is what the reaction calculator needs.
+  (The Guide Designer's Level 1 units were already cut this way; ordinary assemblies were not.)
+
 ## [1.25.0] - 2026-11-29
 
 ### Security

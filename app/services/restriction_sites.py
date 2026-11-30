@@ -575,3 +575,85 @@ def compute_slot_overhangs(
             return slots
 
     return []
+
+
+def released_fragment(
+    sequence: str,
+    enzyme: str = 'BpiI',
+    circular: bool = True
+) -> Optional[Dict[str, Any]]:
+    """
+    Return the fragment a Type IIS digest RELEASES from a finished construct —
+    the insert the next level ligates — or None if the sequence carries no
+    inward-facing pair of sites.
+
+    This is the mirror image of :func:`compute_slot_overhangs`. An acceptor's
+    sites point outward at a dropout, so the dropout carries both recognition
+    sequences away and the backbone keeps the fusion overhangs. A finished unit
+    (a Level 1 plasmid used at Level 2, say) is wired the other way round: an
+    upstream forward-strand site and a downstream reverse-strand site both point
+    inward at the unit, so digestion leaves the recognition sequences behind on
+    the backbone and releases the unit flanked by its two 4 bp fusion overhangs.
+
+    The released fragment therefore runs from the forward site's cut to the
+    reverse site's cut, and its first and last 4 bases ARE the overhangs — the
+    same convention the part GenBank parser uses, so the result can be stored as
+    a part's sequence directly.
+
+    Returns a dict with:
+      - ``sequence`` (the released fragment, overhangs included)
+      - ``overhang_5prime`` / ``overhang_3prime``
+      - ``start`` / ``end`` (half-open window on ``sequence``; ``end`` <=
+        ``start`` when the fragment wraps a circular origin)
+      - ``wraps`` (True when it runs through the origin)
+      - ``internal_sites`` (recognition motifs of the same enzyme left inside the
+        fragment; 0 for a construct that is ready for the next level)
+    """
+    seq = (sequence or '').upper()
+    if enzyme not in MOCLO_ENZYMES or not seq:
+        return None
+    rec = MOCLO_ENZYMES[enzyme]['recognition']
+    rec_rc = reverse_complement(rec)
+    spacer = _ENZYME_SPACER[enzyme]
+    n = len(seq)
+
+    sites = find_moclo_sites(seq, enzyme=enzyme, include_reverse=True)
+    forward = [s['position'] for s in sites if s['strand'] == 'forward']
+    reverse = [s['position'] for s in sites if s['strand'] == 'reverse']
+    if not forward or not reverse:
+        return None
+
+    candidates = []
+    for p_fwd in forward:
+        for p_rev in reverse:
+            start = p_fwd + len(rec) + spacer   # first base of the 5' overhang
+            end = p_rev - spacer                # first base after the 3' overhang
+            if start > n or end < 0:
+                continue
+            if end > start:
+                body = seq[start:end]
+                wraps = False
+            elif circular:
+                body = seq[start:] + seq[:end]
+                wraps = True
+            else:
+                continue
+            if len(body) < 8 or len(body) >= n:
+                continue
+            candidates.append({
+                'sequence': body,
+                'overhang_5prime': body[:4],
+                'overhang_3prime': body[-4:],
+                'start': start % n,
+                'end': end % n,
+                'wraps': wraps,
+                'internal_sites': body.count(rec) + body.count(rec_rc),
+            })
+
+    if not candidates:
+        return None
+    # A construct that is ready for the next level has exactly one clean pair.
+    # Where a stray site makes several readings possible, the shortest release
+    # with the fewest sites left inside it is the one the enzyme gives.
+    candidates.sort(key=lambda c: (c['internal_sites'], len(c['sequence'])))
+    return candidates[0]
