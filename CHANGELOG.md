@@ -20,6 +20,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the insert's own coordinates, so what stayed on the backbone is left behind, and `size` is
   still the whole plasmid the unit is supplied in, which is what the reaction calculator needs.
   (The Guide Designer's Level 1 units were already cut this way; ordinary assemblies were not.)
+- **A part cannot be stored describing DNA it does not carry.** A part's sequence must begin with
+  its 5' overhang and end with its 3' — the assembly engine drops the shared scar by slicing
+  `sequence[4:]`, and every compatibility check reads the declared overhangs and never the
+  sequence. The rule was only applied to uploads, so the Level 1 unit above chained on GTAA..TAGT
+  while its sequence ran GTGG..CAGA: four arbitrary bases of backbone were cut off and 6.7 kb
+  spliced in at a junction nothing had checked. It is enforced on the way into the library now,
+  whoever creates the part.
+- **The Guide Designer's Level 0 guide modules are the fragment BsaI releases.** Found by the rule
+  above. Each module part held the whole circular module plasmid (~2 kb of toolkit vector) and
+  declared TGCA..AAAC — the overhangs the guide *oligos* are ordered with, not the module's array
+  fusion sites, which are set by the position vector (GATT..AAAT for position 1, AAAT..AGTC for
+  position 2, …). The stored module is now the released insert with that fragment's own overhangs,
+  its annotation in the insert's coordinates, and the module plasmid's size for the reaction
+  calculator — the same bases the array builder chains, which it already did correctly.
+- **A Level 1 part must be clean for BpiI.** The internal-site check was skipped for Level 1+
+  parts because they were "expected to contain BpiI sites for Level 2 assembly". They are not: a
+  released unit carries no recognition site, only its two fusion overhangs — the sites belong to
+  the plasmid it is released from. BpiI is now checked for a Level 1 part (a stray BsaI inside one
+  cannot touch a Level 2 reaction, so it is left alone); Level 0 parts are checked for both.
 
 ## [1.25.0] - 2026-11-29
 
