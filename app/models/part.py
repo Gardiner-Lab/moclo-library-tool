@@ -724,7 +724,30 @@ class Part:
         
         if not Part._is_valid_overhang(overhang_3prime):
             raise ValueError("3' overhang must be exactly 4 DNA bases (A, T, C, G)")
-        
+
+        # The sequence must carry its own overhangs: a part begins with its 5'
+        # fusion site and ends with its 3'. Assembly joins two parts by slicing
+        # sequence[4:] to drop the shared scar, and every compatibility check
+        # reads the declared overhangs rather than the sequence — so a part whose
+        # ends are not its overhangs is spliced in four bases short, at a junction
+        # nothing ever verified, and the error surfaces as a construct that still
+        # cuts with the assembly enzyme. Checked HERE, on the way into the
+        # database, so that assembly (which creates parts of its own, bypassing
+        # the upload validator) cannot store one either.
+        # The services' richer-worded copy of this rule is
+        # validation.check_sequence_carries_its_overhangs.
+        if sequence[:4].upper() != overhang_5prime.upper():
+            raise ValueError(
+                f"Part sequence must start with its 5' overhang "
+                f"'{overhang_5prime.upper()}' (it starts with '{sequence[:4].upper()}'). "
+                f"MoClo part sequences include their own overhangs."
+            )
+        if sequence[-4:].upper() != overhang_3prime.upper():
+            raise ValueError(
+                f"Part sequence must end with its 3' overhang "
+                f"'{overhang_3prime.upper()}' (it ends with '{sequence[-4:].upper()}')."
+            )
+
         # Validate lab source
         if not lab_source or not lab_source.strip():
             raise ValueError("Lab source cannot be empty")

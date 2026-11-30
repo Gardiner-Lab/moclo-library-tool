@@ -328,7 +328,7 @@ def assemble_plasmid(
     # Create part from the assembled plasmid
     try:
         from app.models.part import Part
-        from app.services.restriction_sites import released_fragment
+        from app.services.restriction_sites import released_fragment, features_in_fragment
 
         # Digest the finished plasmid with the NEXT level's enzyme and keep what
         # it releases — that fragment, not the whole circle, is the part.
@@ -374,31 +374,9 @@ def assemble_plasmid(
             # a part is drawn and exported from its own sequence, so a feature
             # left on the backbone (oriV, AmpR, the recognition sites) is dropped
             # and the rest is shifted to where it sits in the insert.
-            plasmid_len = len(assembled_sequence)
-            insert_len = len(part_sequence)
-            frag_start = released['start']
-            insert_features = []
-            for feat in merged_features:
-                try:
-                    feat_start = int(feat.get('start', 0))
-                    feat_end = int(feat.get('end', 0))
-                except (TypeError, ValueError):
-                    continue
-                if feat_end <= feat_start:
-                    continue
-                # Shift into insert coordinates, the long way round the origin if
-                # the released fragment wraps it.
-                start = (feat_start - frag_start) % plasmid_len
-                end = start + (feat_end - feat_start)
-                if start >= insert_len:
-                    continue
-                if end > insert_len:
-                    # Straddles the cut: keep it clipped only if most of it is in.
-                    if (insert_len - start) / (end - start) <= 0.5:
-                        continue
-                    end = insert_len
-                insert_features.append({**feat, 'start': start, 'end': end})
-            insert_features.sort(key=lambda f: f.get('start', 0))
+            insert_features = features_in_fragment(
+                merged_features, released, len(assembled_sequence)
+            )
 
             new_part = Part.create(
                 name=part_name,

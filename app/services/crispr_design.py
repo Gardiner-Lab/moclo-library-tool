@@ -727,29 +727,27 @@ def _released_bsai_insert(seq: str, raw_features: List[Dict[str, Any]]):
 
     Returns dict {insert, left_oh, right_oh, features(local coords)} or None if a
     clean single divergent pair is not found.
+
+    The digest itself is restriction_sites.released_fragment(), the one the rest
+    of the tool cuts parts with, so the module stored as a Part and the piece
+    chained into the array are the same bases. The single-pair requirement stays
+    here: these are bundled toolkit files, and an unexpected extra site in one of
+    them should stop the design rather than be reasoned about.
     """
+    from app.services.restriction_sites import released_fragment, features_in_fragment
+
     s = (seq or '').upper()
-    fwd = [m.start() for m in _re.finditer('GGTCTC', s)]
-    rev = [m.start() for m in _re.finditer('GAGACC', s)]
-    if len(fwd) != 1 or len(rev) != 1:
+    if len(_re.findall('GGTCTC', s)) != 1 or len(_re.findall('GAGACC', s)) != 1:
         return None
-    p, q = fwd[0], rev[0]
-    if not (p + 11 <= q - 1):
+    released = released_fragment(s, enzyme='BsaI')
+    if not released or released['internal_sites']:
         return None
-    offset = p + 7
-    end = q - 1
-    insert = s[offset:end]
-    left_oh = s[p + 7:p + 11]
-    right_oh = s[q - 5:q - 1]
-    feats = []
-    for f in (raw_features or []):
-        try:
-            cs, ce = int(f['start']), int(f['end'])
-        except (TypeError, ValueError, KeyError):
-            continue
-        if cs >= offset and ce <= end:
-            feats.append({**f, 'start': cs - offset, 'end': ce - offset})
-    return {'insert': insert, 'left_oh': left_oh, 'right_oh': right_oh, 'features': feats}
+    return {
+        'insert': released['sequence'],
+        'left_oh': released['overhang_5prime'],
+        'right_oh': released['overhang_3prime'],
+        'features': features_in_fragment(raw_features, released, len(s)),
+    }
 
 
 def _module_raw_features(vector_name: str) -> List[Dict[str, Any]]:
@@ -1023,6 +1021,28 @@ def build_level0_part_payload(
             raise GuideDesignError(f"No Level 0 module for array position {position} (max 6).")
 
     module = assemble_level0_module(vector_name, guide)
+
+    # The PART is what BsaI releases from the finished module plasmid — the
+    # tRNA-guide-scaffold body between the two inward-facing sites — and not the
+    # whole circular module. Storing the whole module carried 1.8 kb of its
+    # vector into anything assembled from it, under overhangs that belonged to a
+    # ~150 bp fragment: the sequence and the overhangs described different pieces
+    # of DNA, and a cassette built on them was spliced four bases short at a
+    # junction nothing had checked.
+    #
+    # The released overhangs are also the right ones to declare. TRNA_OVERHANG_5
+    # and _3 (TGCA/AAAC) are what the guide OLIGOS are ordered with, to clone the
+    # guide into this module; they are not the module's array fusion sites. Those
+    # are set by which position vector the guide went into — GATT..AAAT for
+    # position 1, AAAT..AGTC for position 2, and so on — which is exactly what a
+    # digest of the sequence reads back.
+    released = _released_bsai_insert(module["assembled_sequence"], module.get("features"))
+    if not released:
+        raise GuideDesignError(
+            f"The assembled Level 0 module for {vector_name} carries no single clean "
+            f"pair of BsaI sites, so nothing can be released from it for the array."
+        )
+
     oligos = design_oligos(guide, TRNA_OVERHANG_5, TRNA_OVERHANG_3)
     strategy = build_level0_cloning_strategy(
         guide, vector_name, position, promoter, backbone_flavor, oligos
@@ -1031,22 +1051,25 @@ def build_level0_part_payload(
     return {
         "name": name,
         "part_type": "NonCodingOther",
-        "sequence": module["assembled_sequence"],
-        # The module's Level 1 (BsaI) fusion sites for downstream assembly.
-        "overhang_5prime": TRNA_OVERHANG_5,
-        "overhang_3prime": TRNA_OVERHANG_3,
+        "sequence": released["insert"],
+        # The module's array (BsaI) fusion sites, read off the sequence.
+        "overhang_5prime": released["left_oh"],
+        "overhang_3prime": released["right_oh"],
         "level": "0",
         "unit": "gRNA",
         "lab_source": lab_source,
         "description": description or f"Level 0 tRNA-sgRNA guide cassette ({vector_name}, pos {position})",
         "comments": strategy,
         "plasmid_id": vector_name,
-        "features": module["features"],
+        "features": released["features"],
         "vector": vector_name,
         "guide": guide,
         "position": position,
         "oligos": oligos,
         "module_length": module["length"],
+        # You pipette the whole module plasmid, so that is the size the reaction
+        # calculator needs, not the size of the fragment it releases.
+        "size": module["length"],
     }
 
 

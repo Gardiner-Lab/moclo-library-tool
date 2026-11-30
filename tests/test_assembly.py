@@ -67,7 +67,7 @@ def compatible_parts(temp_db, test_user):
     part1 = Part.create(
         name='Promoter',
         part_type='NonCodingPromoter',
-        sequence='AAAATTTTGGGGCCCC',  # 16 bases
+        sequence='AAAATTTTGGGGCCCCTTTT',  # 16 bases
         overhang_5prime='AAAA',
         overhang_3prime='TTTT',
         lab_source='Test Lab',
@@ -78,7 +78,7 @@ def compatible_parts(temp_db, test_user):
     part2 = Part.create(
         name='Gene',
         part_type='Coding',
-        sequence='TTTTGGGGCCCCAAAA',  # 16 bases
+        sequence='TTTTGGGGCCCCAAAAGGGG',  # 16 bases
         overhang_5prime='TTTT',
         overhang_3prime='GGGG',
         lab_source='Test Lab',
@@ -89,7 +89,7 @@ def compatible_parts(temp_db, test_user):
     part3 = Part.create(
         name='Terminator',
         part_type='NonCodingTerminator',
-        sequence='GGGGCCCCAAAATTTT',  # 16 bases
+        sequence='GGGGCCCCAAAATTTTCCCC',  # 16 bases
         overhang_5prime='GGGG',
         overhang_3prime='CCCC',
         lab_source='Test Lab',
@@ -106,7 +106,7 @@ def incompatible_parts(temp_db, test_user):
     part1 = Part.create(
         name='Part A',
         part_type='Coding',
-        sequence='AAAATTTTGGGGCCCC',
+        sequence='AAAATTTTGGGGCCCCTTTT',
         overhang_5prime='AAAA',
         overhang_3prime='TTTT',
         lab_source='Test Lab',
@@ -116,7 +116,7 @@ def incompatible_parts(temp_db, test_user):
     part2 = Part.create(
         name='Part B',
         part_type='Coding',
-        sequence='GGGGCCCCAAAATTTT',
+        sequence='GGGGCCCCAAAATTTTCCCC',
         overhang_5prime='GGGG',  # Doesn't match part1's 3' (TTTT)
         overhang_3prime='CCCC',
         lab_source='Test Lab',
@@ -124,6 +124,24 @@ def incompatible_parts(temp_db, test_user):
     )
     
     return [part1, part2]
+
+
+def joined(parts):
+    """
+    The ligated product: the first part in full, then each next part minus the
+    4 bp scar it shares with the one before. Expectations derive from the
+    fixtures rather than repeating their sequences, so a fixture can be
+    corrected (a part sequence has to carry its own overhangs) without every
+    assertion in the file having to be recomputed by hand.
+    """
+    seq = parts[0].sequence
+    for p in parts[1:]:
+        seq += p.sequence[4:]
+    return seq
+
+
+def joined_length(parts):
+    return sum(len(p.sequence) for p in parts) - 4 * (len(parts) - 1)
 
 
 # Tests for assemble_parts function
@@ -134,29 +152,17 @@ def test_assemble_parts_two_parts(compatible_parts):
     
     assembled = assemble_parts(parts)
     
-    # Expected: part1 full sequence + part2 sequence minus first 4 bases
-    # part1: AAAATTTTGGGGCCCC (16 bases)
-    # part2: TTTTGGGGCCCCAAAA (16 bases, skip first 4)
-    # Result: AAAATTTTGGGGCCCC + GGGGCCCCAAAA = AAAATTTTGGGGCCCCGGGGCCCCAAAA (28 bases)
-    expected = 'AAAATTTTGGGGCCCC' + 'GGGGCCCCAAAA'
-    
-    assert assembled == expected
-    assert len(assembled) == 28
+    # part1 in full, then part2 without the TTTT scar it shares with part1.
+    assert assembled == joined(parts)
+    assert len(assembled) == joined_length(parts)
 
 
 def test_assemble_parts_three_parts(compatible_parts):
     """Test assembling three compatible parts."""
     assembled = assemble_parts(compatible_parts)
     
-    # Expected: part1 full + part2 minus 4 + part3 minus 4
-    # part1: AAAATTTTGGGGCCCC (16 bases)
-    # part2: TTTTGGGGCCCCAAAA (skip 4, add 12)
-    # part3: GGGGCCCCAAAATTTT (skip 4, add 12)
-    # Result: 16 + 12 + 12 = 40 bases
-    expected = 'AAAATTTTGGGGCCCC' + 'GGGGCCCCAAAA' + 'CCCCAAAATTTT'
-    
-    assert assembled == expected
-    assert len(assembled) == 40
+    assert assembled == joined(compatible_parts)
+    assert len(assembled) == joined_length(compatible_parts)
 
 
 def test_assemble_parts_incompatible_raises_error(incompatible_parts):
@@ -190,7 +196,7 @@ def test_assemble_parts_no_overhang_duplication(temp_db, test_user):
     part1 = Part.create(
         name='Part 1',
         part_type='Coding',
-        sequence='AAAATTTTCCCCGGGG',
+        sequence='AAAACCCCGGGGCCCCTTTT',
         overhang_5prime='AAAA',
         overhang_3prime='TTTT',
         lab_source='Test Lab',
@@ -200,7 +206,7 @@ def test_assemble_parts_no_overhang_duplication(temp_db, test_user):
     part2 = Part.create(
         name='Part 2',
         part_type='Coding',
-        sequence='TTTTGGGGAAAACCCC',
+        sequence='TTTTGGGGAAAACCCAGGGG',
         overhang_5prime='TTTT',
         overhang_3prime='GGGG',
         lab_source='Test Lab',
@@ -210,12 +216,7 @@ def test_assemble_parts_no_overhang_duplication(temp_db, test_user):
     assembled = assemble_parts([part1, part2])
     
     # The TTTT overhang should appear only once at the junction
-    # part1: AAAATTTTCCCCGGGG
-    # part2: TTTTGGGGAAAACCCC (skip first TTTT)
-    # Result: AAAATTTTCCCCGGGG + GGGGAAAACCCC
-    expected = 'AAAATTTTCCCCGGGG' + 'GGGGAAAACCCC'
-    
-    assert assembled == expected
+    assert assembled == joined([part1, part2])
     # Verify TTTT appears only once at the junction (not duplicated)
     assert assembled.count('TTTT') == 1
 
@@ -241,7 +242,7 @@ def test_assemble_parts_long_chain(temp_db, test_user):
         part = Part.create(
             name=f'Part {i+1}',
             part_type='Coding',
-            sequence='ATCGATCGATCGATCG',  # 16 bases
+            sequence=f'{overhangs[i]}ATCGATCGATCG{overhangs[i + 1]}',
             overhang_5prime=overhangs[i],
             overhang_3prime=overhangs[i+1],
             lab_source='Test Lab',
@@ -251,8 +252,7 @@ def test_assemble_parts_long_chain(temp_db, test_user):
     
     assembled = assemble_parts(parts)
     
-    # Expected length: 16 + (12 * 4) = 16 + 48 = 64 bases
-    assert len(assembled) == 64
+    assert len(assembled) == joined_length(parts)
 
 
 # Tests for create_cassette function
@@ -270,7 +270,7 @@ def test_create_cassette_valid_parts(compatible_parts, test_user):
     assert cassette.owner_id == test_user.id
     assert len(cassette.part_ids) == 3
     assert cassette.part_ids == [p.id for p in compatible_parts]
-    assert len(cassette.assembled_sequence) == 40  # As calculated before
+    assert len(cassette.assembled_sequence) == joined_length(compatible_parts)
 
 
 def test_create_cassette_incompatible_parts_raises_error(incompatible_parts, test_user):
@@ -356,7 +356,7 @@ def test_validate_parts_for_assembly_valid(compatible_parts):
     assert result['error'] == ''
     assert result['parts'] is not None
     assert len(result['parts']) == 3
-    assert result['assembled_length'] == 40
+    assert result['assembled_length'] == joined_length(compatible_parts)
 
 
 def test_validate_parts_for_assembly_insufficient_parts(compatible_parts):
@@ -397,9 +397,7 @@ def test_validate_parts_for_assembly_calculates_length(compatible_parts):
     result = validate_parts_for_assembly(part_ids)
     
     assert result['valid'] is True
-    # part1: 16 bases, part2: 16 bases - 4 = 12 bases
-    # Total: 28 bases
-    assert result['assembled_length'] == 28
+    assert result['assembled_length'] == joined_length(compatible_parts[:2])
 
 
 # Tests for get_assembly_preview function
@@ -410,8 +408,8 @@ def test_get_assembly_preview_valid(compatible_parts):
     
     assert preview['valid'] is True
     assert preview['error'] == ''
-    assert len(preview['sequence']) == 40
-    assert preview['length'] == 40
+    assert len(preview['sequence']) == joined_length(compatible_parts)
+    assert preview['length'] == joined_length(compatible_parts)
     assert preview['part_count'] == 3
     assert len(preview['junctions']) == 2
 
@@ -587,7 +585,7 @@ def test_full_assembly_workflow(temp_db, test_user):
     part1 = Part.create(
         name='Promoter',
         part_type='NonCodingPromoter',
-        sequence='AAAATTTTGGGGCCCC',
+        sequence='AAAATTTTGGGGCCCCTTTT',
         overhang_5prime='AAAA',
         overhang_3prime='TTTT',
         lab_source='Test Lab',
@@ -597,7 +595,7 @@ def test_full_assembly_workflow(temp_db, test_user):
     part2 = Part.create(
         name='Gene',
         part_type='Coding',
-        sequence='TTTTGGGGCCCCAAAA',
+        sequence='TTTTGGGGCCCCAAAAGGGG',
         overhang_5prime='TTTT',
         overhang_3prime='GGGG',
         lab_source='Test Lab',
@@ -611,7 +609,7 @@ def test_full_assembly_workflow(temp_db, test_user):
     # Preview
     preview = get_assembly_preview([part1, part2])
     assert preview['valid'] is True
-    assert preview['length'] == 28
+    assert preview['length'] == joined_length([part1, part2])
     
     # Create cassette
     cassette = create_cassette(
@@ -653,7 +651,7 @@ def test_assembly_with_different_part_types(temp_db, test_user):
     promoter = Part.create(
         name='Promoter',
         part_type='NonCodingPromoter',
-        sequence='AAAATTTTGGGGCCCC',
+        sequence='AAAATTTTGGGGCCCCTTTT',
         overhang_5prime='AAAA',
         overhang_3prime='TTTT',
         lab_source='Test Lab',
@@ -663,7 +661,7 @@ def test_assembly_with_different_part_types(temp_db, test_user):
     gene = Part.create(
         name='Gene',
         part_type='Coding',
-        sequence='TTTTGGGGCCCCAAAA',
+        sequence='TTTTGGGGCCCCAAAAGGGG',
         overhang_5prime='TTTT',
         overhang_3prime='GGGG',
         lab_source='Test Lab',
@@ -673,7 +671,7 @@ def test_assembly_with_different_part_types(temp_db, test_user):
     intron = Part.create(
         name='Intron',
         part_type='NonCodingIntron',
-        sequence='GGGGCCCCAAAATTTT',
+        sequence='GGGGCCCCAAAATTTTCCCC',
         overhang_5prime='GGGG',
         overhang_3prime='CCCC',
         lab_source='Test Lab',
@@ -683,7 +681,7 @@ def test_assembly_with_different_part_types(temp_db, test_user):
     terminator = Part.create(
         name='Terminator',
         part_type='NonCodingTerminator',
-        sequence='CCCCAAAATTTTGGGG',
+        sequence='CCCCAAAATTTTGGGGATCG',
         overhang_5prime='CCCC',
         overhang_3prime='ATCG',
         lab_source='Test Lab',

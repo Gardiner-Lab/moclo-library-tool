@@ -56,8 +56,14 @@ def who(name):
     return {'X-Suite-User': name}
 
 
+def _body(oh5, oh3):
+    """A part sequence carries its own overhangs, as every stored part must."""
+    return f'{oh5}{GATTACA}{oh3}'
+
+
 def _part(name, contributor, lab_source='Gardiner Lab'):
-    return Part.create(name=name, part_type='Coding', sequence=GATTACA, overhang_5prime='AATG',
+    return Part.create(name=name, part_type='Coding', sequence=_body('AATG', 'GCTT'),
+                       overhang_5prime='AATG',
                        overhang_3prime='GCTT', lab_source=lab_source, contributor=contributor)
 
 
@@ -158,7 +164,7 @@ def test_backbones_follow_the_same_rule(suite, client):
 
 def test_a_cassette_only_takes_parts_the_person_sees(suite, client):
     # A valid Level 1 chain: promoter (GGAG-AATG), CDS (AATG-GCTT), terminator (GCTT-CGCT).
-    chain = [Part.create(name=n, part_type=t, sequence=GATTACA, overhang_5prime=o5, overhang_3prime=o3,
+    chain = [Part.create(name=n, part_type=t, sequence=_body(o5, o3), overhang_5prime=o5, overhang_3prime=o3,
                          lab_source='Gardiner Lab', contributor='ana')
              for n, t, o5, o3 in (('pro', 'NonCodingPromoter', 'GGAG', 'AATG'),
                                   ('cds', 'Coding', 'AATG', 'GCTT'),

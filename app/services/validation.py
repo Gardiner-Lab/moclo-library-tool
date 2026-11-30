@@ -5,7 +5,7 @@ This module provides validation functions for DNA sequences, overhangs,
 duplicate parts, and required fields according to Requirements 10.2, 10.4, 10.7.
 """
 
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Tuple
 from app.models.parts_database import get_parts_database
 
 
@@ -209,20 +209,71 @@ def validate_part_type(part_type: str, valid_types: List[str]) -> None:
         )
 
 
-def check_internal_restriction_sites(sequence: str) -> None:
+def check_sequence_carries_its_overhangs(
+    sequence: str,
+    overhang_5prime: str,
+    overhang_3prime: str,
+    what: str = 'Sequence'
+) -> None:
+    """
+    A stored part sequence must begin with its 5' overhang and end with its 3'.
+
+    The assembly engine relies on it: it joins two parts by slicing
+    ``sequence[4:]`` to drop the shared 4 bp scar, so a sequence whose ends are
+    not its overhangs has four arbitrary bases cut off and is spliced in at a
+    junction that was never checked. Nothing downstream notices, because every
+    compatibility check reads the declared overhangs and not the sequence.
+
+    This is the one rule that catches a part describing a different piece of DNA
+    from the one it carries — a whole plasmid stored under the overhangs of the
+    insert it releases, say — so it is enforced for every part written to the
+    library, whichever code path creates it, and not only for an upload.
+
+    Raises:
+        ValidationError: If either end does not carry its overhang.
+    """
+    seq = (sequence or '').upper()
+    oh5 = (overhang_5prime or '').upper()
+    oh3 = (overhang_3prime or '').upper()
+    if not seq or not oh5 or not oh3:
+        return
+    if seq[:len(oh5)] != oh5:
+        raise ValidationError(
+            f"{what} must start with the 5' overhang '{oh5}' "
+            f"(it starts with '{seq[:len(oh5)]}'). MoClo part sequences include "
+            f"their own overhangs."
+        )
+    if seq[-len(oh3):] != oh3:
+        raise ValidationError(
+            f"{what} must end with the 3' overhang '{oh3}' "
+            f"(it ends with '{seq[-len(oh3):]}')."
+        )
+
+
+def check_internal_restriction_sites(
+    sequence: str,
+    enzymes: Tuple[str, ...] = ('BsaI', 'BpiI')
+) -> None:
     """
     Check for internal BsaI and BpiI restriction sites in a DNA sequence.
-    
+
     BsaI recognition site: GGTCTC (and reverse complement GAGACC)
     BpiI recognition site: GAAGAC (and reverse complement GTCTTC)
-    
-    These sites should not be present internally in MoClo parts as they
-    are used for assembly. Only the terminal overhangs should contain
-    these sites.
-    
+
+    A part carries no recognition site at all: its ends are the 4 bp fusion
+    overhangs the enzyme left behind, and the sites stayed on the plasmid it was
+    released from. So any site anywhere in the sequence is an internal one, and
+    it will cut the part apart in the reaction that is meant to assemble it.
+
     Args:
         sequence: DNA sequence to check
-        
+        enzymes: Which of 'BsaI' and 'BpiI' must not cut this sequence. A Level 0
+            part is cut out with BsaI and then released again with BpiI at the
+            next level, so neither may sit inside it. A finished Level 1 unit has
+            been through BsaI already; what matters is that BpiI, which releases
+            it for Level 2, cuts nowhere but its two ends. A stray BsaI inside a
+            finished unit does not touch a Level 2 reaction, so it is not blocked.
+
     Raises:
         ValidationError: If internal restriction sites are found
     """
@@ -244,9 +295,9 @@ def check_internal_restriction_sites(sequence: str) -> None:
         return found
     
     # BsaI recognition sites (forward and reverse complement)
-    bsai_positions = _find_all(['GGTCTC', 'GAGACC'])
+    bsai_positions = _find_all(['GGTCTC', 'GAGACC']) if 'BsaI' in enzymes else []
     # BpiI recognition sites (forward and reverse complement)
-    bpii_positions = _find_all(['GAAGAC', 'GTCTTC'])
+    bpii_positions = _find_all(['GAAGAC', 'GTCTTC']) if 'BpiI' in enzymes else []
     # BsmBI / Esp3I recognition sites (forward and reverse complement).
     # BsmBI is NOT used by the traditional plant MoClo system (BsaI + BpiI); it
     # only matters for BsmBI/Esp3I-based Golden Gate assembly (e.g. MoClo-YTK,
@@ -402,33 +453,27 @@ def validate_part_for_upload(
     validate_overhang_format(overhang_3prime, "3' overhang")
 
     # The stored part sequence must begin with its 5' overhang and end with its
-    # 3' overhang. The assembly engine relies on this (it strips the shared 4 bp
-    # scar by slicing sequence[4:]); a mismatch silently corrupts assemblies.
-    if sequence[:4].upper() != overhang_5prime.upper():
-        raise ValidationError(
-            f"Sequence must start with the 5' overhang '{overhang_5prime}' "
-            f"(it starts with '{sequence[:4]}'). MoClo part sequences include "
-            f"their own overhangs."
-        )
-    if sequence[-4:].upper() != overhang_3prime.upper():
-        raise ValidationError(
-            f"Sequence must end with the 3' overhang '{overhang_3prime}' "
-            f"(it ends with '{sequence[-4:]}')."
-        )
+    # 3' overhang. Enforced for every part in the library, not only here; see
+    # check_sequence_carries_its_overhangs.
+    check_sequence_carries_its_overhangs(sequence, overhang_5prime, overhang_3prime)
 
-    # Check for internal restriction sites (BsaI, BpiI)
-    # Skip for Level 1+ parts — they are expected to contain BpiI sites for Level 2 assembly
-    # Only Level 0 basic parts should be checked for unwanted internal sites
+    # Check for internal restriction sites. A Level 0 part must be clean for both
+    # enzymes; a finished Level 1 unit must be clean for BpiI, the enzyme that
+    # releases it for Level 2 — it is NOT "expected to contain BpiI sites", which
+    # is what this used to say while skipping the check for Level 1 altogether.
+    # The two sites belong to the plasmid the unit is released FROM.
     part_level = None
     if level:
         try:
             part_level = int(level)
         except (ValueError, TypeError):
             pass
-    
+
     if part_level is None or part_level == 0:
         check_internal_restriction_sites(sequence)
-    
+    else:
+        check_internal_restriction_sites(sequence, enzymes=('BpiI',))
+
     # Check for duplicates
     if check_duplicates:
         if check_duplicate_part(sequence, overhang_5prime, overhang_3prime):

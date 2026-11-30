@@ -63,7 +63,7 @@ def sample_parts(temp_db, test_user):
     part1 = Part.create(
         name='Part 1',
         part_type='NonCodingPromoter',
-        sequence='AAAATTTTGGGG',
+        sequence='AAAATTTTGGGGTTTT',
         overhang_5prime='AAAA',
         overhang_3prime='TTTT',
         lab_source='Test Lab',
@@ -74,7 +74,7 @@ def sample_parts(temp_db, test_user):
     part2 = Part.create(
         name='Part 2',
         part_type='Coding',
-        sequence='TTTTGGGGCCCC',
+        sequence='TTTTGGGGCCCCGGGG',
         overhang_5prime='TTTT',
         overhang_3prime='GGGG',
         lab_source='Test Lab',
@@ -85,7 +85,7 @@ def sample_parts(temp_db, test_user):
     part3 = Part.create(
         name='Part 3',
         part_type='NonCodingTerminator',
-        sequence='GGGGCCCCAAAA',
+        sequence='GGGGCCCCAAAACCCC',
         overhang_5prime='GGGG',
         overhang_3prime='CCCC',
         lab_source='Test Lab',
@@ -97,7 +97,7 @@ def sample_parts(temp_db, test_user):
     part_incompatible = Part.create(
         name='Incompatible Part',
         part_type='NonCodingOther',
-        sequence='ATCGATCGATCG',
+        sequence='ATCGATCGATCGCGAT',
         overhang_5prime='ATCG',
         overhang_3prime='CGAT',
         lab_source='Test Lab',
@@ -160,7 +160,7 @@ def test_are_compatible_same_part(temp_db, test_user):
     part = Part.create(
         name='Self Compatible',
         part_type='Coding',
-        sequence='AAAATTTTGGGG',
+        sequence='AAAATTTTGGGGAAAA',
         overhang_5prime='AAAA',
         overhang_3prime='AAAA',
         lab_source='Test Lab',
@@ -225,7 +225,7 @@ def test_find_compatible_parts_multiple_matches(temp_db, test_user):
     target = Part.create(
         name='Target',
         part_type='Coding',
-        sequence='TTTTGGGGCCCC',
+        sequence='TTTTGGGGCCCCGGGG',
         overhang_5prime='TTTT',
         overhang_3prime='GGGG',
         lab_source='Test Lab',
@@ -236,7 +236,7 @@ def test_find_compatible_parts_multiple_matches(temp_db, test_user):
     before1 = Part.create(
         name='Before 1',
         part_type='NonCodingPromoter',
-        sequence='AAAATTTTCCCC',
+        sequence='AAAATTTTCCCCTTTT',
         overhang_5prime='AAAA',
         overhang_3prime='TTTT',
         lab_source='Test Lab',
@@ -246,7 +246,7 @@ def test_find_compatible_parts_multiple_matches(temp_db, test_user):
     before2 = Part.create(
         name='Before 2',
         part_type='NonCodingPromoter',
-        sequence='CCCCTTTTAAAA',
+        sequence='CCCCTTTTAAAATTTT',
         overhang_5prime='CCCC',
         overhang_3prime='TTTT',
         lab_source='Test Lab',
@@ -257,7 +257,7 @@ def test_find_compatible_parts_multiple_matches(temp_db, test_user):
     after1 = Part.create(
         name='After 1',
         part_type='NonCodingTerminator',
-        sequence='GGGGCCCCTTTT',
+        sequence='GGGGCCCCTTTTCCCC',
         overhang_5prime='GGGG',
         overhang_3prime='CCCC',
         lab_source='Test Lab',
@@ -267,7 +267,7 @@ def test_find_compatible_parts_multiple_matches(temp_db, test_user):
     after2 = Part.create(
         name='After 2',
         part_type='NonCodingTerminator',
-        sequence='GGGGAAAATTTT',
+        sequence='GGGGAAAATTTTAAAA',
         overhang_5prime='GGGG',
         overhang_3prime='AAAA',
         lab_source='Test Lab',
@@ -293,7 +293,7 @@ def test_find_compatible_parts_empty_list(temp_db, test_user):
     part = Part.create(
         name='Test Part',
         part_type='Coding',
-        sequence='AAAATTTTGGGG',
+        sequence='AAAATTTTGGGGTTTT',
         overhang_5prime='AAAA',
         overhang_3prime='TTTT',
         lab_source='Test Lab',
@@ -405,7 +405,7 @@ def test_validate_assembly_long_valid_chain(temp_db, test_user):
         part = Part.create(
             name=f'Part {i+1}',
             part_type='Coding',
-            sequence='ATCGATCGATCG',
+            sequence=f'{overhangs[i]}ATCGATCG{overhangs[i + 1]}',
             overhang_5prime=overhangs[i],
             overhang_3prime=overhangs[i+1],
             lab_source='Test Lab',
@@ -426,7 +426,7 @@ def test_validate_assembly_identifies_first_incompatibility(temp_db, test_user):
     part1 = Part.create(
         name='Part 1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AAAAATCGATCGATCGTTTT',
         overhang_5prime='AAAA',
         overhang_3prime='TTTT',
         lab_source='Test Lab',
@@ -436,7 +436,7 @@ def test_validate_assembly_identifies_first_incompatibility(temp_db, test_user):
     part2 = Part.create(
         name='Part 2',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='GGGGATCGATCGATCGCCCC',
         overhang_5prime='GGGG',  # Doesn't match part1's 3'
         overhang_3prime='CCCC',
         lab_source='Test Lab',
@@ -446,7 +446,7 @@ def test_validate_assembly_identifies_first_incompatibility(temp_db, test_user):
     part3 = Part.create(
         name='Part 3',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='ATCGATCGATCGCGAT',
         overhang_5prime='ATCG',  # Doesn't match part2's 3'
         overhang_3prime='CGAT',
         lab_source='Test Lab',
@@ -535,7 +535,7 @@ def test_compatibility_workflow_complete_chain(temp_db, test_user):
     part1 = Part.create(
         name='Promoter',
         part_type='NonCodingPromoter',
-        sequence='AAAATTTTGGGG',
+        sequence='AAAATTTTGGGGTTTT',
         overhang_5prime='AAAA',
         overhang_3prime='TTTT',
         lab_source='Test Lab',
@@ -545,7 +545,7 @@ def test_compatibility_workflow_complete_chain(temp_db, test_user):
     part2 = Part.create(
         name='Gene',
         part_type='Coding',
-        sequence='TTTTGGGGCCCC',
+        sequence='TTTTGGGGCCCCGGGG',
         overhang_5prime='TTTT',
         overhang_3prime='GGGG',
         lab_source='Test Lab',
@@ -555,7 +555,7 @@ def test_compatibility_workflow_complete_chain(temp_db, test_user):
     part3 = Part.create(
         name='Terminator',
         part_type='NonCodingTerminator',
-        sequence='GGGGCCCCAAAA',
+        sequence='GGGGCCCCAAAACCCC',
         overhang_5prime='GGGG',
         overhang_3prime='CCCC',
         lab_source='Test Lab',
@@ -584,7 +584,7 @@ def test_compatibility_workflow_invalid_assembly(temp_db, test_user):
     part1 = Part.create(
         name='Part A',
         part_type='Coding',
-        sequence='AAAATTTTGGGG',
+        sequence='AAAATTTTGGGGTTTT',
         overhang_5prime='AAAA',
         overhang_3prime='TTTT',
         lab_source='Test Lab',
@@ -594,7 +594,7 @@ def test_compatibility_workflow_invalid_assembly(temp_db, test_user):
     part2 = Part.create(
         name='Part B',
         part_type='Coding',
-        sequence='GGGGCCCCAAAA',
+        sequence='GGGGCCCCAAAACCCC',
         overhang_5prime='GGGG',  # Doesn't match part1's 3'
         overhang_3prime='CCCC',
         lab_source='Test Lab',
@@ -617,7 +617,7 @@ def test_edge_case_circular_compatibility(temp_db, test_user):
     part1 = Part.create(
         name='Part 1',
         part_type='Coding',
-        sequence='AAAATTTTGGGG',
+        sequence='AAAATTTTGGGGTTTT',
         overhang_5prime='AAAA',
         overhang_3prime='TTTT',
         lab_source='Test Lab',
@@ -627,7 +627,7 @@ def test_edge_case_circular_compatibility(temp_db, test_user):
     part2 = Part.create(
         name='Part 2',
         part_type='Coding',
-        sequence='TTTTGGGGAAAA',
+        sequence='TTTTGGGGAAAAGGGG',
         overhang_5prime='TTTT',
         overhang_3prime='GGGG',
         lab_source='Test Lab',

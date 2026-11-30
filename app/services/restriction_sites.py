@@ -657,3 +657,44 @@ def released_fragment(
     # with the fewest sites left inside it is the one the enzyme gives.
     candidates.sort(key=lambda c: (c['internal_sites'], len(c['sequence'])))
     return candidates[0]
+
+
+def features_in_fragment(
+    features: Optional[List[Dict[str, Any]]],
+    released: Dict[str, Any],
+    full_length: int
+) -> List[Dict[str, Any]]:
+    """
+    Re-express a construct's features in the coordinates of the fragment that
+    :func:`released_fragment` cut out of it.
+
+    A part is drawn and exported from its own sequence, so an annotation that
+    stayed behind on the backbone is dropped rather than carried over at a
+    position past the part's end — where it would be scaled onto the canvas and
+    drawn off the edge. One that straddles a cut is kept, clipped, only if most
+    of it is inside.
+    """
+    out: List[Dict[str, Any]] = []
+    if not features or not full_length:
+        return out
+    insert_len = len(released['sequence'])
+    frag_start = released['start']
+    for feat in features:
+        try:
+            feat_start = int(feat.get('start', 0))
+            feat_end = int(feat.get('end', 0))
+        except (TypeError, ValueError):
+            continue
+        if feat_end <= feat_start:
+            continue
+        start = (feat_start - frag_start) % full_length
+        end = start + (feat_end - feat_start)
+        if start >= insert_len:
+            continue
+        if end > insert_len:
+            if (insert_len - start) / (end - start) <= 0.5:
+                continue
+            end = insert_len
+        out.append({**feat, 'start': start, 'end': end})
+    out.sort(key=lambda f: f.get('start', 0))
+    return out

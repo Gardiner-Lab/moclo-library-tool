@@ -424,3 +424,57 @@ def test_level_2_product_keeps_no_bpii_site(user):
     # Both units' bodies are there (the fixture gives them the same body, so the
     # shared sequence appears once per unit and no more).
     assert l2.assembled_sequence.count(cas1.assembled_sequence[4:-4]) == 2
+
+
+# --- The Guide Designer's Level 0 modules --------------------------------------
+# The same defect, found by the rule above once it was enforced on the way into
+# the library: the Level 0 guide-module part was given the whole circular module
+# plasmid (~2 kb of toolkit vector) while declaring TGCA..AAAC — the overhangs
+# the guide OLIGOS are ordered with, not the module's array fusion sites. The
+# part is the fragment BsaI releases, and its overhangs are that fragment's.
+
+def test_a_level_0_guide_module_is_the_released_insert(user):
+    from app.services.crispr_design import build_level0_part_payload
+    from app.services.restriction_sites import find_moclo_sites
+
+    payload = build_level0_part_payload(
+        guide="GATTACAGATTACAGATTAC", name="g1", position=1,
+        promoter="TaU3p", backbone_flavor="improved", lab_source="pa",
+    )
+
+    seq = payload["sequence"]
+    assert seq.startswith(payload["overhang_5prime"])
+    assert seq.endswith(payload["overhang_3prime"])
+    # The guide itself travels in the released module.
+    assert "GATTACAGATTACAGATTAC" in seq
+    # Only the module, not the vector it came in.
+    assert len(seq) < 500 < payload["module_length"]
+    # Nothing BsaI can cut: the two sites stayed on the module plasmid.
+    assert find_moclo_sites(seq, enzyme="BsaI", include_reverse=True) == []
+    # You pipette the whole module plasmid, so that is the size recorded.
+    assert payload["size"] == payload["module_length"]
+    # The oligo-ordering overhangs are NOT the part's fusion sites.
+    assert payload["overhang_5prime"] != "TGCA" or payload["overhang_3prime"] != "AAAC"
+
+
+def test_the_stored_module_and_the_array_piece_are_the_same_bases(user):
+    """
+    The array builder already chained the released inserts; only the stored part
+    kept the whole module. Both read the same digest now, so a module in the
+    library is the piece that goes into the array.
+    """
+    from app.services.crispr_design import (
+        assemble_level1_guide_cassette, build_level0_part_payload,
+    )
+
+    guide = "GATTACAGATTACAGATTAC"
+    payload = build_level0_part_payload(
+        guide=guide, name="g1", position=1, promoter="TaU3p",
+        backbone_flavor="improved", lab_source="pa",
+    )
+    l1 = assemble_level1_guide_cassette(
+        guides=[guide], promoter="TaU3p", backbone_flavor="improved",
+        l1_acceptor="pICH47742",
+    )
+
+    assert payload["sequence"] in l1["sequence"]

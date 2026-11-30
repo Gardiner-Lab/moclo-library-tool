@@ -587,6 +587,8 @@ def create_construct(user):
                     level=payload['level'], unit=payload['unit'],
                     comments=payload['comments'], plasmid_id=payload.get('plasmid_id'),
                     features=payload.get('features'),
+                    # The whole module plasmid you pipette, for the reaction calculator.
+                    size=payload.get('size'),
                 )
                 result['level0_parts'].append({
                     'id': p0.id, 'name': p0.name, 'vector': payload['vector'],
