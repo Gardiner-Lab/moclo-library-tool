@@ -172,8 +172,20 @@ def upload_backbone(user):
             _o3 = (_s0.get('expected_overhang_3prime') or _s0.get('overhang_3prime') or '').upper()
             _POS = {('TGCC', 'GCAA'), ('GCAA', 'ACTA'), ('ACTA', 'TTAC'), ('TTAC', 'CAGA'),
                     ('CAGA', 'TGTG'), ('TGTG', 'GAGC'), ('GAGC', 'TGCC')}
-            looks_like_endlinker = 'GGGA' in (_o5, _o3)
-            looks_like_dummy = (_o5, _o3) in _POS
+            # What the two sites cut out tells a filler from an acceptor, and the
+            # overhangs alone cannot. A Level 2 acceptor's slot runs from the
+            # first position to the ring close, so pAGM4673 presents TGCC/GGGA —
+            # the same pair as end-linker 7, and the overhang test refused the
+            # commonest backbone in the kit with no way through the page. But a
+            # dummy or end-linker carries only its 23-34 bp of fusion sequence
+            # between the sites, where an acceptor carries a dropout of hundreds
+            # to thousands of bases (lacZ in pAGM4673: 4.2 kb).
+            _excised = _s0.get('insertion_length')
+            if _excised is None:
+                _excised = (_s0.get('excise_end') or 0) - (_s0.get('excise_start') or 0)
+            _is_small = 0 < _excised < 200
+            looks_like_endlinker = _is_small and 'GGGA' in (_o5, _o3)
+            looks_like_dummy = _is_small and (_o5, _o3) in _POS
             if looks_like_endlinker or looks_like_dummy:
                 role = 'end-linker' if looks_like_endlinker else 'dummy'
                 return jsonify({

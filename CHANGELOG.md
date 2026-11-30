@@ -34,6 +34,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   position 2, …). The stored module is now the released insert with that fragment's own overhangs,
   its annotation in the insert's coordinates, and the module plasmid's size for the reaction
   calculator — the same bases the array builder chains, which it already did correctly.
+- **pAGM4673 can be uploaded as a backbone again.** The upload guards against filing a dummy or
+  end-linker as a backbone, and judged it on the fusion overhangs alone — but a Level 2 acceptor's
+  slot runs from the first position to the ring close, so pAGM4673 presents TGCC/GGGA, the same
+  pair as end-linker 7. The commonest backbone in the kit was refused as "a MoClo filler", with no
+  way through the page (`confirm_backbone` is an API-only escape hatch). What the two sites cut
+  out tells them apart: a filler carries 23–34 bp between them, an acceptor a dropout of hundreds
+  to thousands of bases.
 - **A Level 1 part must be clean for BpiI.** The internal-site check was skipped for Level 1+
   parts because they were "expected to contain BpiI sites for Level 2 assembly". They are not: a
   released unit carries no recognition site, only its two fusion overhangs — the sites belong to
