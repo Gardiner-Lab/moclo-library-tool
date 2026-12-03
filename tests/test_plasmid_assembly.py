@@ -563,3 +563,168 @@ def test_an_estimated_plasmid_size_says_it_is_estimated(user):
     linked = _guide_l1_plasmid(user, name="gp-recorded")
     known = Part.get_by_id(linked.metadata["created_part_id"]).to_dict()
     assert known["plasmid_size_recorded"] is True
+
+
+# ---------------------------------------------------------------------------
+# One splice
+#
+# The CRISPR designer's Level 1 step used to carry its own copy of the splice.
+# It kept the insert's own 4 bp fusion overhangs, so every guide plasmid wrote
+# each scar twice and came out 8 bp too long, while the cassette path next to it
+# had always been right. Two implementations of one operation, drifting because
+# nothing made them agree. These tests make them agree.
+# ---------------------------------------------------------------------------
+
+def test_there_is_one_splice(user):
+    """
+    No second way to join an insert to a backbone. The bug lived in a duplicate;
+    a new duplicate should fail here rather than in someone's sequencing run.
+    """
+    import inspect
+    from app.services import plasmid_assembly as pa
+
+    source = inspect.getsource(pa)
+    assert source.count('def splice_into_slot') == 1
+    # The slicing that drops an insert's own overhangs belongs to that function
+    # alone. Anywhere else it is a second splice wearing a different name.
+    # Exactly two places drop a 4 bp overhang pair, and both are named,
+    # documented primitives: the splice, and the Level 1 released insert.
+    # A third occurrence is a duplicate growing back.
+    assert source.count('[4:-4]') == 2, 'only the two primitives trim'
+    assert '[4:-4]' in inspect.getsource(pa.splice_into_slot)
+    assert '[4:-4]' in inspect.getsource(pa.released_level1_insert)
+    assert 'splice_into_slot(' in inspect.getsource(pa._insert_cassette_at_slot)
+    assert 'splice_into_slot(' in inspect.getsource(pa.assemble_level1_guide_plasmid)
+
+
+def test_both_paths_splice_the_same_insert_identically(user):
+    """
+    The same array into the same acceptor, once through the guide path and once
+    through the cassette path, is the same molecule. It was 8 bp different.
+    """
+    from app.services.plasmid_assembly import splice_into_slot, _insert_cassette_at_slot
+
+    bb = _acceptor(user, "GGAG", "CGCT", enzyme="BsaI", name="same-acc")
+    slot = compute_slot_overhangs(bb.sequence)[0]
+    array = "GGAG" + "TATTAACCGGTTAACCGGAT" * 6 + "CGCT"
+
+    class _AsCassette:
+        assembled_sequence = array
+
+    through_guide, _ = splice_into_slot(bb.sequence, array, slot)
+    through_cassette = _insert_cassette_at_slot(bb.sequence, _AsCassette(), slot)
+    assert through_guide == through_cassette
+
+
+def test_an_insert_that_does_not_fit_the_slot_keeps_its_own_ends(user):
+    """
+    Trimming 4 bp off each end regardless would hide a mismatch, which is the
+    one thing a cloning tool must not do quietly.
+    """
+    from app.services.plasmid_assembly import splice_into_slot
+
+    bb = _acceptor(user, "GGAG", "CGCT", enzyme="BsaI", name="wrong-acc")
+    slot = compute_slot_overhangs(bb.sequence)[0]
+    stranger = "TTTT" + "TATTAACCGGTTAACCGGAT" * 6 + "AAAA"
+
+    assembled, trimmed = splice_into_slot(bb.sequence, stranger, slot)
+    assert trimmed == 0
+    assert stranger in assembled, 'kept whole, so the mismatch is visible'
+
+
+def test_a_guide_plasmid_names_a_cassette_that_exists(user):
+    """
+    It used to record 'guide-array-pos1', an id matching no row, so the guide
+    unit could never be picked on the Plasmid Assembly page (which offers
+    Cassettes) and the library held plasmids pointing at nothing.
+    """
+    from app.models.cassette import Cassette
+    from app.services.plasmid_assembly import assemble_level1_guide_plasmid
+
+    bb = _acceptor(user, "GGAG", "CGCT", enzyme="BsaI", name="reg-acc")
+    array = "GGAG" + "TATTAACCGGTTAACCGGAT" * 6 + "CGCT"
+    mods = [
+        Part.create(name=f"reg-L0-{i}", part_type="NonCodingOther",
+                    sequence="GGAG" + "TATTAACCGG" * 3 + "CGCT",
+                    overhang_5prime="GGAG", overhang_3prime="CGCT",
+                    lab_source="pa", contributor=user.username, level="0")
+        for i in (1, 2)
+    ]
+
+    pl = assemble_level1_guide_plasmid(
+        backbone=bb, array_sequence=array, position=1, name="reg",
+        owner_id=user.id, l2_overhang_5prime="TGCC", l2_overhang_3prime="GCAA",
+        level0_part_ids=[m.id for m in mods],
+    )
+
+    assert len(pl.cassette_ids) == 1
+    registered = Cassette.get_by_id(pl.cassette_ids[0])
+    assert registered is not None, 'the cassette it names is in the library'
+    assert registered.assembled_sequence.upper() == array
+    for m in mods:
+        assert m.id in registered.part_ids, 'and it remembers what it was built from'
+
+
+def test_a_single_guide_design_says_why_it_has_no_cassette_row(user):
+    """
+    Cassette.create requires two parts and a one-module array has one, so the
+    nominal id survives for this case. It should not be silent about that.
+    """
+    from app.services.plasmid_assembly import assemble_level1_guide_plasmid
+
+    bb = _acceptor(user, "GGAG", "CGCT", enzyme="BsaI", name="solo-acc")
+    array = "GGAG" + "TATTAACCGGTTAACCGGAT" * 6 + "CGCT"
+    solo = Part.create(name="solo-L0", part_type="NonCodingOther",
+                       sequence="GGAG" + "TATTAACCGG" * 3 + "CGCT",
+                       overhang_5prime="GGAG", overhang_3prime="CGCT",
+                       lab_source="pa", contributor=user.username, level="0")
+
+    pl = assemble_level1_guide_plasmid(
+        backbone=bb, array_sequence=array, position=1, name="solo",
+        owner_id=user.id, l2_overhang_5prime="TGCC", l2_overhang_3prime="GCAA",
+        level0_part_ids=[solo.id],
+    )
+    assert 'single Level 0 module' in pl.metadata['cassette_record']
+
+
+def test_a_multigene_plasmid_names_the_cassettes_it_was_built_from(user):
+    """
+    Chaining three cassettes for a one-slot acceptor built a synthetic insert
+    with id 'id1+id2+id3' that was never written down, and recorded THAT.
+    """
+    from app.models.cassette import Cassette
+
+    a = _l1_cassette(user, "GGAG", "GTCA", tag="m1")
+    b = _l1_cassette(user, "GTCA", "TAGC", tag="m2")
+    c = _l1_cassette(user, "TAGC", "CGCT", tag="m3")
+    bb = _acceptor(user, "GGAG", "CGCT", enzyme="BpiI", name="multi-acc")
+
+    pl = assemble_plasmid(backbone=bb, cassettes=[a, b, c],
+                          name="multi", owner_id=user.id)
+
+    assert pl.cassette_ids == [a.id, b.id, c.id]
+    for cid in pl.cassette_ids:
+        assert Cassette.get_by_id(cid) is not None, f'{cid} resolves'
+
+
+def test_the_level_1_unit_is_not_named_L1_L1(user):
+    """The designer names its plasmid '<base>_L1'; appending again read _L1_L1."""
+    from app.services.plasmid_assembly import l1_unit_name
+
+    assert l1_unit_name("CRISPR_4g_L1") == "CRISPR_4g_L1_unit"
+    assert l1_unit_name("CRISPR_4g") == "CRISPR_4g_L1_unit"
+    assert "_L1_L1" not in l1_unit_name("CRISPR_4g_L1")
+
+
+def test_a_guide_unit_is_not_filed_as_coding(user):
+    """
+    A tRNA-sgRNA array transcribes guide RNA and has no reading frame. Calling
+    it Coding disagreed with its own Level 0 modules and is the mislabel that
+    sends a digest after the wrong enzyme.
+    """
+    pl = _guide_l1_plasmid(user, name="gp-type")
+    part = Part.get_by_id(pl.metadata["created_part_id"])
+
+    assert part.part_type == "NonCodingOther"
+    assert part.level == "1"
+    assert part.name.endswith("_L1_unit")

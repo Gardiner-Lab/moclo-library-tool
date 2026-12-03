@@ -547,6 +547,7 @@ def create_construct(user):
         from app.models.backbone import Backbone
         from app.services.plasmid_assembly import (
             assemble_level1_guide_plasmid, assemble_plasmid, AssemblyError as PAErr,
+            l1_unit_name, released_level1_insert,
         )
         from app.services.crispr_design import (
             L2_POSITION_OVERHANGS, build_level0_part_payload, plan_level2_components,
@@ -624,11 +625,11 @@ def create_construct(user):
             # overhangs (GGAG..CGCT); the released Level 1 insert swaps those for
             # the position's Level 2 overhangs: o5 + array_body[4:-4] + o3.
             _o5, _o3 = L2_POSITION_OVERHANGS[position]
-            _arr = (l1['sequence'] or '').upper()
-            _inner = _arr[4:-4] if len(_arr) > 8 else _arr
-            _l1_insert = f"{_o5}{_inner}{_o3}"
+            _l1_insert = released_level1_insert(l1['sequence'], _o5, _o3)
             guide_unit = Part.create(
-                name=gp_name, part_type='Coding', sequence=_l1_insert,
+                # Guide RNA, not protein: NonCodingOther, like its own Level 0
+                # modules and like the unit the backbone branch builds.
+                name=gp_name, part_type='NonCodingOther', sequence=_l1_insert,
                 overhang_5prime=_o5, overhang_3prime=_o3,
                 lab_source=lab_source, contributor=contributor,
                 description=f"Level 1 tRNA-sgRNA guide cassette ({len(guides)} guides; acceptor {l1_acceptor})",
@@ -642,18 +643,18 @@ def create_construct(user):
             }
         else:
             o5, o3 = L2_POSITION_OVERHANGS[position]
-            # assemble_level1_guide_plasmid creates a Level 1 unit PART named
-            # "<l1_plasmid_name>_L1"; pick an l1_plasmid_name whose _L1 derived
-            # part name is unique, and reserve both.
+            # assemble_level1_guide_plasmid derives the Level 1 unit PART's name
+            # from the plasmid's with l1_unit_name(); pick an l1_plasmid_name
+            # whose derived part name is also unique, and reserve both.
             _base_l1 = (names.get('l1_plasmid') or f"{base_name}_L1").strip() or f"{base_name}_L1"
             l1_plasmid_name = _base_l1
             _n = 2
-            while (f"{l1_plasmid_name}_L1".strip().lower() in taken
+            while (l1_unit_name(l1_plasmid_name).lower() in taken
                    or l1_plasmid_name.strip().lower() in taken):
                 l1_plasmid_name = f"{_base_l1}_{_n}"
                 _n += 1
             taken.add(l1_plasmid_name.strip().lower())
-            taken.add(f"{l1_plasmid_name}_L1".strip().lower())
+            taken.add(l1_unit_name(l1_plasmid_name).lower())
             try:
                 l1_plasmid = assemble_level1_guide_plasmid(
                     backbone=l1_backbone, array_sequence=l1['sequence'],
@@ -661,6 +662,9 @@ def create_construct(user):
                     l2_overhang_5prime=o5, l2_overhang_3prime=o3,
                     sub_parts=l1.get('sub_parts'), guide_cassette_name=l1_plasmid_name,
                     array_features=l1.get('features'),
+                    # So the guide array is written down as a real Cassette
+                    # rather than referenced by an id pointing at nothing.
+                    level0_part_ids=[p['id'] for p in result['level0_parts']],
                 )
                 created_part_id = (l1_plasmid.metadata or {}).get('created_part_id')
                 l1_unit_part = Part.get_by_id(created_part_id) if created_part_id else None

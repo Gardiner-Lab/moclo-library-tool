@@ -7,6 +7,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.25.3] - 2026-12-03
+
+### Fixed
+- **One splice, instead of four.** Joining an insert to a digested backbone is a single
+  operation, and the codebase had written it out four times. `_insert_cassette_at_slot` dropped
+  the insert's own 4 bp fusion overhangs before splicing; `assemble_level1_guide_plasmid` did
+  not, which is why every Level 1 guide plasmid the CRISPR designer made carried each scar twice
+  and came out 8 bp too long (fixed in 1.25.2, but fixed *in place*, leaving the duplicate
+  standing). A third copy sat in the simplified fallback branch, and a fourth — the arithmetic
+  that swaps an array's Level 0 overhangs for its Level 2 pair — was duplicated across
+  `plasmid_assembly.py` and `guide_designer.py`, which is how one of the two kept filing a guide
+  array as a Coding part.
+
+  There is now `splice_into_slot()`, which every path calls, and `released_level1_insert()` for
+  the overhang swap. A test asserts the module contains exactly two overhang trims and that each
+  one is inside its named primitive, so a fifth copy fails the suite rather than someone's
+  sequencing run.
+
+- **The CRISPR designer recorded plasmids built from cassettes that did not exist.** A Level 1
+  guide plasmid stored `cassette_ids = ["guide-array-pos2"]`, an id matching no row, with the
+  real breakdown only in `metadata.cassette_details`. The plasmid detail view coped; nothing else
+  did. In particular the Plasmid Assembly page offers `Cassette.get_by_owner`, so a guide unit
+  built by the designer could never be picked to build a Level 2 by hand — the designer's own
+  internal Level 2 route was the only way to use it. The guide array is now registered as a real
+  Cassette built from its Level 0 modules.
+
+  A single-guide design still gets a nominal id, because `Cassette.create` requires at least two
+  parts and a one-module array has one. That case now says so in `metadata.cassette_record`
+  rather than leaving a reader to wonder.
+
+- **Multigene plasmids did the same thing, and this one was not the designer's doing.** Chaining
+  several cassettes for a single-slot acceptor builds a synthetic insert whose id is
+  `id1+id2+id3` and which is never written to the database, and `assemble_plasmid` recorded
+  *that* as the plasmid's cassettes. It now records the cassettes actually chosen, which resolve.
+
+- **The Level 1 guide unit was named `<base>_L1_L1` and filed as Coding.** The designer names its
+  plasmid `<base>_L1` and the part derived from it appended `_L1` again. The pair now reads
+  `<base>_L1` (the plasmid you pipette) and `<base>_L1_unit` (the fragment BpiI releases). A
+  tRNA-sgRNA array transcribes guide RNA and has no reading frame, so the unit is
+  `NonCodingOther`, matching its own Level 0 modules; calling it Coding is the mislabel that
+  sends a digest after the wrong enzyme.
+
+- **The Plasmid Assembly page showed a size that disagreed with the simulation below it.** The
+  browser computed its own `~N bp` by adding the backbone's whole length to the cassettes': it
+  counted the stuffer the digest throws away and counted each fusion scar twice, reading 82-84 bp
+  over for a single-cassette build, while the simulation result a few lines down the same page
+  printed the right number. The page now displays the server's figure and shows a dash until the
+  simulation has run, rather than inventing one.
+
+- **Nothing on that page could set a cassette's orientation.** `Backbone.to_dict()` serves
+  `cassette_slots`; two other endpoints rename it `slot_count`. The page read the list endpoint
+  but asked for `slot_count`, so it was `undefined`: the slot counter read "1 / undefined",
+  `for (i = 0; i < undefined)` drew no slots at all — taking the Forward/Reverse controls with
+  them — and `length >= undefined` is false, so the guard against overfilling a one-slot acceptor
+  never fired. One helper now answers under either name.
+
+### Changed
+- The simulation runs on its own once a backbone and its cassettes are chosen, debounced and
+  keyed on the selection. Simulating writes nothing, so there was no reason to make someone ask
+  for it, and while it had not been asked for the page had no size to show. Assembling stays a
+  deliberate click: that one writes a named plasmid into a library everyone reads.
+
+
 ## [1.25.2] - 2026-12-03
 
 ### Fixed

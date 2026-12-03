@@ -12,6 +12,24 @@ let cassetteOrientations = [];  // Track orientation for each cassette
 let simulationResult = null;
 
 /**
+ * How many cassettes a backbone takes.
+ *
+ * Backbone.to_dict() calls this `cassette_slots`; two endpoints that build
+ * their own payloads (cassettes.py, guide_designer.py) call it `slot_count`.
+ * This page reads the list endpoint, which sends `cassette_slots`, so every
+ * bare `selectedBackbone.slot_count` here was undefined: the preview read
+ * "1 / undefined", `for (i = 0; i < undefined)` drew no slots at all so the
+ * orientation buttons never appeared, and `length >= undefined` is false so
+ * the guard against overfilling a one-slot acceptor never fired. Asked once,
+ * in one place, and answered under either name.
+ */
+function slotCount(backbone) {
+    if (!backbone) return 0;
+    const n = backbone.slot_count != null ? backbone.slot_count : backbone.cassette_slots;
+    return Number.isFinite(n) ? n : 0;
+}
+
+/**
  * Initialize the plasmid assembly page
  */
 async function initPlasmidAssembly() {
@@ -86,7 +104,7 @@ function renderBackbones() {
             <div class="item-name">${escapeHtml(backbone.description && !backbone.description.toLowerCase().includes('synthetic') ? `${backbone.description} (${backbone.name})` : backbone.name)}</div>
             <div class="item-meta">
                 <span>${backbone.size || backbone.length || 0} bp</span>
-                <span>${backbone.slot_count || backbone.cassette_slots || 0} slot${(backbone.slot_count || backbone.cassette_slots || 0) !== 1 ? 's' : ''}</span>
+                <span>${slotCount(backbone)} slot${slotCount(backbone) !== 1 ? 's' : ''}</span>
             </div>
         `;
 
@@ -198,8 +216,8 @@ function toggleCassette(cassette) {
         cassetteOrientations.splice(index, 1);
     } else {
         // Check if we can add more cassettes
-        if (selectedCassettes.length >= selectedBackbone.slot_count) {
-            showFlashMessage(`This backbone only has ${selectedBackbone.slot_count} slot(s)`, 'warning');
+        if (selectedCassettes.length >= slotCount(selectedBackbone)) {
+            showFlashMessage(`This backbone only has ${slotCount(selectedBackbone)} slot(s)`, 'warning');
             return;
         }
         selectedCassettes.push(cassette);
@@ -232,15 +250,23 @@ function updatePreview() {
     // Update stats
     document.getElementById('previewBackboneName').textContent = selectedBackbone.name;
     document.getElementById('previewSlotCount').textContent = 
-        `${selectedCassettes.length} / ${selectedBackbone.slot_count}`;
+        `${selectedCassettes.length} / ${slotCount(selectedBackbone)}`;
     
-    // Calculate expected size
-    const totalCassetteSize = selectedCassettes.reduce((sum, c) => {
-        const length = c.length || (c.assembled_sequence ? c.assembled_sequence.length : 0);
-        return sum + length;
-    }, 0);
-    const expectedSize = selectedBackbone.size + totalCassetteSize;
-    document.getElementById('previewSize').textContent = `~${expectedSize} bp`;
+    // The size comes from the simulation, which splices the real sequences. It
+    // is NOT recomputed here. The browser used to add the backbone's whole
+    // length to the cassettes': that counted the stuffer the digest throws
+    // away, and counted each 4 bp fusion scar twice, so it read 82-84 bp over
+    // for a single-cassette build and disagreed with the figure the simulation
+    // printed a few lines further down the same page. One calculation, in the
+    // one place that owns it.
+    const sizeCell = document.getElementById('previewSize');
+    if (simulationResult && simulationResult.success) {
+        sizeCell.textContent = `${simulationResult.expected_length} bp`;
+        sizeCell.title = 'From the simulated digest and ligation';
+    } else {
+        sizeCell.textContent = '—';
+        sizeCell.title = 'Known once the assembly has been simulated';
+    }
 
     // Render cassette slots
     renderCassetteSlots();
@@ -248,6 +274,40 @@ function updatePreview() {
     // Update assemble button state
     const assembleBtn = document.getElementById('assembleBtn');
     assembleBtn.disabled = !simulationResult || !simulationResult.success;
+
+    scheduleSimulation();
+}
+
+/**
+ * Run the simulation by itself once a backbone and its cassettes are chosen.
+ *
+ * Simulating writes nothing: it digests and ligates in memory and reports what
+ * would come out. There is no reason to make someone ask for that, and a real
+ * reason not to - while it had not been asked for, the page had no size to
+ * show and used to show a guess instead. Assembling stays a deliberate click,
+ * because that one writes a named plasmid into a library everyone reads.
+ *
+ * Keyed on the selection so a failed simulation is not retried in a loop, and
+ * debounced so picking four cassettes is one request rather than four.
+ */
+let autoSimulateTimer = null;
+let autoSimulateKey = null;
+
+function selectionKey() {
+    if (!selectedBackbone) return '';
+    return selectedBackbone.id + '|' + selectedCassettes
+        .map((c, i) => `${c.id}:${cassetteOrientations[i]}`).join(',');
+}
+
+function scheduleSimulation() {
+    if (!selectedBackbone || selectedCassettes.length === 0) return;
+    const key = selectionKey();
+    if (simulationResult || key === autoSimulateKey) return;
+    clearTimeout(autoSimulateTimer);
+    autoSimulateTimer = setTimeout(() => {
+        autoSimulateKey = key;
+        simulateAssembly();
+    }, 250);
 }
 
 /**
@@ -257,7 +317,7 @@ function renderCassetteSlots() {
     const container = document.getElementById('cassetteSlots');
     container.innerHTML = '';
 
-    for (let i = 0; i < selectedBackbone.slot_count; i++) {
+    for (let i = 0; i < Math.max(slotCount(selectedBackbone), selectedCassettes.length); i++) {
         const cassette = selectedCassettes[i];
         const orientation = cassetteOrientations[i] || 'forward';
         const slot = document.createElement('div');
