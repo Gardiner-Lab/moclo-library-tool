@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.25.2] - 2026-12-03
+
+### Fixed
+- **A Level 1 guide plasmid from the CRISPR designer was 8 bp too long: each fusion scar was
+  written twice.** Every 4 bp fusion scar exists once in a ligated product, and the retained
+  acceptor backbone already carries both of them — the sequence before the excision window ends
+  with the slot's 5' overhang, and the sequence after it begins with the 3'. The assembled guide
+  array carries its own copies too, because a Level 0 module is stored as the fragment BsaI
+  releases, overhangs included. The designer spliced the array in whole, so the junctions read
+  `GGAGGGAG` and `CGCTCGCT`, and every Level 1 guide plasmid came out 8 bp longer than the real
+  construct. This is the size discrepancy reported against the designer. The array's overhangs
+  are now dropped on splicing, but only when they are in fact the scars the backbone retains: if
+  they disagree, the insert does not belong in that slot, and trimming regardless would hide it.
+  Array feature coordinates shift with the trim.
+
+  Only this one path was affected. `_insert_cassette_at_slot`, which every other assembly goes
+  through — including the designer's own Level 2 construct — has always inserted
+  `cassette_seq[4:-4]`. That is why the Level 1 *unit part* was right while the Level 1
+  *plasmid* was not, and why the two disagreed by exactly 8 bp.
+
+### Changed
+- **A part states its two sizes separately.** A part record holds the size of the DNA it
+  describes and the size of the plasmid that DNA is supplied in, and the two are far apart: a
+  141 bp guide module lives in a 1,979 bp vector. One unlabelled "Length" was read as whichever
+  the reader expected, making a correct record look wrong by a factor of fourteen. The part
+  detail view now shows `Part size` ("the fragment its enzyme releases") and `Plasmid size`
+  ("the plasmid you pipette", naming it), and the API serves `part_size` and `plasmid_size`
+  under those names. `length` and `size` are unchanged for existing callers.
+- **An estimated plasmid size says that it is estimated.** With no recorded size and no linked
+  plasmid, the size falls back to the insert plus a typical backbone. The reaction calculator
+  still wants that estimate, but the screen no longer offers it as a measurement: the new
+  `plasmid_size_recorded` flag is false, and the row reads "estimated — no source plasmid
+  recorded for this part".
+- **A repaired part says so at the top of its page.** The suite's parts repair rewrites a part
+  that held a whole plasmid so that it holds the fragment its enzyme releases — after which the
+  record looks entirely ordinary, while anything assembled from it beforehand was built from the
+  old sequence and is not corrected. The repair writes a dated `PART REPAIRED` notice into the
+  part's comments; the part page now shows it as a banner above everything else, saying what
+  changed and what to re-check. Comments are folded away once they run past a couple of lines,
+  which a multi-paragraph warning always does, so the notice is lifted out of them rather than
+  left to be found.
+- `create_parts` still described the stored part sequence as "the FULL assembled Level 0
+  module", which 1.25.1 stopped doing. It now says the sequence is what BsaI releases, and why
+  `size` deliberately remains the source plasmid's length.
+
 ## [1.25.1] - 2026-11-30
 
 ### Fixed

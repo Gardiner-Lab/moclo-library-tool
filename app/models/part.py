@@ -130,6 +130,36 @@ class Part:
         self.primer_for_seq = primer_for_seq
         self.features = features
 
+    def plasmid_size_is_recorded(self) -> bool:
+        """
+        Whether `plasmid_size()` is a size this library actually holds, rather
+        than the approximation it falls back on.
+
+        The screen has to say which: an approximated size presented as fact is
+        how a 141 bp guide module came to be read as a 2.6 kb plasmid. The
+        reaction calculator still wants the approximation, so the number and
+        whether it is real are answered separately.
+        """
+        try:
+            if self.size:
+                return True
+        except (TypeError, ValueError):
+            pass
+        return self._linked_plasmid_size() is not None
+
+    def _linked_plasmid_size(self) -> Optional[int]:
+        """The real length of the plasmid this part links to, if it has one."""
+        if not self.plasmid_id:
+            return None
+        try:
+            from app.models.final_plasmid import FinalPlasmid
+            linked = FinalPlasmid.get_by_id(self.plasmid_id)
+            if linked is not None and linked.size:
+                return int(linked.size)
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
     def plasmid_size(self) -> Optional[int]:
         """
         Size in bp of the WHOLE plasmid this part is supplied in — what the
@@ -140,21 +170,17 @@ class Part:
         app instead link to the plasmid they live in, whose real length beats
         any guess (parts made before `size` was recorded have none, so this
         repairs them). Failing both, the insert is approximated as itself plus a
-        typical MoClo backbone.
+        typical MoClo backbone — ask `plasmid_size_is_recorded()` before showing
+        the number as though the library knew it.
         """
         try:
             if self.size:
                 return int(self.size)
         except (TypeError, ValueError):
             pass
-        if self.plasmid_id:
-            try:
-                from app.models.final_plasmid import FinalPlasmid
-                linked = FinalPlasmid.get_by_id(self.plasmid_id)
-                if linked is not None and linked.size:
-                    return int(linked.size)
-            except Exception:  # noqa: BLE001
-                pass
+        linked = self._linked_plasmid_size()
+        if linked is not None:
+            return linked
         if self.sequence:
             n = len(self.sequence)
             # A small module or filler (a dummy, an end-linker) is supplied in a
@@ -180,7 +206,19 @@ class Part:
             'contributor': self.contributor,
             'upload_date': self.upload_date,
             'description': self.description,
-            'length': len(self.sequence)
+            'length': len(self.sequence),
+            # Two sizes, each named for what it is, because one bare "size" was
+            # read as whichever the reader expected and the two differ by a lot:
+            # a 141 bp guide module is supplied in a 1,979 bp vector.
+            #   part_size    the DNA this record describes — the fragment its
+            #                enzyme releases, overhangs included
+            #   plasmid_size the circular plasmid it is supplied in, which is
+            #                what you pipette, and what the reaction calculator
+            #                and a downstream test digest need
+            # `length` and `size` are served unchanged for existing callers.
+            'part_size': len(self.sequence),
+            'plasmid_size': self.plasmid_size(),
+            'plasmid_size_recorded': self.plasmid_size_is_recorded(),
         }
         
         # Add extended metadata if present

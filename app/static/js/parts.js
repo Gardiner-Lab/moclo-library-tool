@@ -342,6 +342,77 @@ function createPartCard(part) {
 }
 
 /**
+ * The banner shown on a part whose stored sequence was repaired.
+ *
+ * A repaired part reads as a perfectly ordinary record afterwards — right
+ * sequence, right overhangs, nothing to say it ever held a whole plasmid. But
+ * every cassette and construct built from it beforehand was built from the
+ * wrong DNA and is NOT corrected by the repair. So the notice goes at the top
+ * of the page where it cannot be missed, rather than inside Comments, which is
+ * folded away once it runs past a couple of lines — which the repair note,
+ * being several paragraphs, always does.
+ *
+ * The repair writes the notice into `comments` between a marker line and an
+ * explicit terminator. Matching those keeps the two in step without a schema
+ * change, so an older database with no repaired parts never shows the banner.
+ * The terminator is why this does not guess where the notice ends: the notice
+ * is several paragraphs, and the first attempt — cut at the first blank line —
+ * showed the headline and silently dropped the warning under it.
+ */
+const REPAIR_MARKER = 'PART REPAIRED';
+const REPAIR_END = '(end of repair notice)';
+
+function repairNotice(part) {
+    const comments = (part.comments || '').trim();
+    const at = comments.indexOf(REPAIR_MARKER);
+    if (at === -1) return '';
+    const ends = comments.indexOf(REPAIR_END, at);
+    const notice = (ends === -1 ? comments.slice(at) : comments.slice(at, ends)).trim();
+    const lines = notice.split('\n');
+    const headline = lines[0];
+    const body = lines.slice(1).join('\n').trim();
+    const paragraphs = body
+        ? body.split(/\n\s*\n/).map(p => `<p>${escapeHtml(p.trim())}</p>`).join('')
+        : '';
+    return `
+        <div class="part-detail-section repair-notice" role="status">
+            <h3>${escapeHtml(headline)}</h3>
+            ${paragraphs}
+        </div>`;
+}
+
+/**
+ * The size of the plasmid the part is supplied in, shown as its own row.
+ *
+ * A part record carries two sizes and showing one bare number made people read
+ * whichever they expected: a 141 bp guide module lives in a 1,979 bp vector, so
+ * "size" looked wrong by a factor of fourteen either way. `part_size` is the DNA
+ * the record describes; `plasmid_size` is what you pipette, and the number a
+ * test digest or a reaction calculation has to agree with. The row is omitted
+ * when the two are the same, or when nothing records the plasmid.
+ */
+function plasmidSizeRow(part) {
+    const plasmid = part.plasmid_size;
+    if (!plasmid || plasmid === part.sequence.length) return '';
+    let source;
+    if (!part.plasmid_size_recorded) {
+        // Never state an approximation as a fact: the library does not know this
+        // part's vector, so say so rather than let the number be taken for one.
+        source = 'estimated — no source plasmid recorded for this part';
+    } else if (part.plasmid_id) {
+        source = `the plasmid you pipette — ${escapeHtml(String(part.plasmid_id))}`;
+    } else {
+        source = 'the plasmid you pipette';
+    }
+    return `
+                <div class="detail-item">
+                    <span class="detail-label">Plasmid size:</span>
+                    <span class="detail-value">${plasmid} bp
+                        <span class="size-note">${source}</span></span>
+                </div>`;
+}
+
+/**
  * Format part type for display
  */
 function formatPartType(type) {
@@ -500,6 +571,7 @@ function renderPartDetails(part) {
         String(type || '').trim().toLowerCase().replace(/['.]/g, '').replace(/[^a-z0-9_-]+/g, '_');
 
     const html = `
+        ${repairNotice(part)}
         <div class="part-detail-section">
             <div class="detail-visualization" id="partVisualization">
             </div>
@@ -547,9 +619,11 @@ function renderPartDetails(part) {
                     <span class="detail-value"><span class="type-badge type-${part.part_type.toLowerCase()}">${formatPartType(part.part_type)}</span></span>
                 </div>
                 <div class="detail-item">
-                    <span class="detail-label">Length:</span>
-                    <span class="detail-value">${part.sequence.length} bp</span>
+                    <span class="detail-label">Part size:</span>
+                    <span class="detail-value">${part.sequence.length} bp
+                        <span class="size-note">the fragment its enzyme releases</span></span>
                 </div>
+                ${plasmidSizeRow(part)}
             </div>
         </div>
 

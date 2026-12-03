@@ -1087,17 +1087,42 @@ def assemble_level1_guide_plasmid(
             f"Level 1 acceptor '{backbone.name}' has an unusable cloning slot window."
         )
 
-    # Splice the array body into the acceptor dropout window. The retained
-    # backbone keeps its two 4 bp fusion-scar overhangs (slot_5/slot_3); the
-    # array body replaces the dropout between them.
+    # Splice the array body into the acceptor dropout window.
+    #
+    # Each 4 bp fusion scar exists ONCE in the ligated product. The retained
+    # backbone already carries both of them: bb[:start] ends with the slot's 5'
+    # overhang and bb[end:] begins with its 3' overhang (excise_start/excise_end
+    # are the first base after, and the first base of, those overhangs). The
+    # assembled array also carries its own copies at its two ends, because a
+    # Level 0 module is stored as the fragment BsaI releases, overhangs
+    # included. Splicing the array in whole therefore wrote each scar TWICE —
+    # GGAGGGAG and CGCTCGCT at the junctions — making every Level 1 guide
+    # plasmid 8 bp longer than the real construct, with two recognition-free
+    # but non-existent bases either side of the insert. That is the size
+    # discrepancy users reported against the CRISPR designer.
+    #
+    # The main assembly path has always been right about this
+    # (_insert_cassette_at_slot inserts cassette_seq[4:-4]); this path is the
+    # one place that did not. Drop the array's own overhangs, but only when
+    # they are in fact the scars the backbone retains: if they disagree the
+    # insert does not belong in this slot, and silently trimming 4 bp from each
+    # end would hide that.
     body = (array_sequence or '').upper()
+    oh5 = (slot.get('overhang_5prime') or '').upper()
+    oh3 = (slot.get('overhang_3prime') or '').upper()
+    trimmed = 0
+    if oh5 and oh3 and len(body) > 8 and body.startswith(oh5) and body.endswith(oh3):
+        body = body[4:-4]
+        trimmed = 4
     assembled = bb[:start] + body + bb[end:]
 
     # Build GenBank-readable feature annotations for the Level 1 plasmid:
     # (a) backbone features, with any feature after the splice shifted by the
     #     length change (len(body) - dropout length), and features inside the
     #     excised dropout window dropped;
-    # (b) the guide-array features, offset to the insertion start.
+    # (b) the guide-array features, offset to the insertion start. Array
+    #     coordinates are relative to the UNtrimmed array, so the offset loses
+    #     whatever was trimmed from its 5' end.
     delta = len(body) - (end - start)
     merged_features = []
     for f in (backbone.features or []):
@@ -1113,11 +1138,14 @@ def assemble_level1_guide_plasmid(
         # features overlapping the excised dropout are removed (replaced by insert)
     for f in (array_features or []):
         try:
-            fs = int(f.get('start', 0)) + start
-            fe = int(f.get('end', 0)) + start
+            fs = int(f.get('start', 0)) + start - trimmed
+            fe = int(f.get('end', 0)) + start - trimmed
         except (TypeError, ValueError):
             continue
         if fe <= fs:
+            continue
+        # A feature lying wholly in a trimmed overhang has nowhere to go.
+        if fe <= start or fs >= start + len(body):
             continue
         merged_features.append({
             'type': f.get('type', 'misc_feature'),

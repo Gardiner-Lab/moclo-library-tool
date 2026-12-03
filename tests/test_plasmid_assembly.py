@@ -478,3 +478,88 @@ def test_the_stored_module_and_the_array_piece_are_the_same_bases(user):
     )
 
     assert payload["sequence"] in l1["sequence"]
+
+
+# --- Each fusion scar exactly once -------------------------------------------
+# The CRISPR designer spliced the assembled array into the acceptor WHOLE, while
+# the retained backbone already carries both 4 bp fusion scars. Every Level 1
+# guide plasmid therefore came out 8 bp long, reading GGAGGGAG and CGCTCGCT at
+# its two junctions. That is the size discrepancy reported against the designer:
+# the main assembly path had always inserted cassette_seq[4:-4], and this one
+# path did not.
+
+def test_guide_l1_plasmid_writes_each_fusion_scar_once(user):
+    bb = _acceptor(user, "GGAG", "CGCT", enzyme="BsaI", name="scar-acc")
+    slot = compute_slot_overhangs(bb.sequence)[0]
+    array = "GGAG" + "TATTAACCGGTTAACCGGAT" * 6 + "CGCT"
+
+    from app.services.plasmid_assembly import assemble_level1_guide_plasmid
+    pl = assemble_level1_guide_plasmid(
+        backbone=bb, array_sequence=array, position=1, name="scar",
+        owner_id=user.id, l2_overhang_5prime="TGCC", l2_overhang_3prime="GCAA",
+    )
+    prod = pl.assembled_sequence
+
+    # Exactly what Golden Gate gives: retained backbone, array body, each scar once.
+    assert prod == (bb.sequence[:slot["excise_start"]] + array[4:-4]
+                    + bb.sequence[slot["excise_end"]:])
+    assert len(prod) == len(bb.sequence) - slot["insertion_length"] + len(array) - 8
+    assert "GGAGGGAG" not in prod, "the 5' scar was written twice"
+    assert "CGCTCGCT" not in prod, "the 3' scar was written twice"
+    # No recognition sequence survives the assembly.
+    assert all(v == 0 for v in _count_sites(prod).values())
+
+
+def test_an_array_that_does_not_match_the_slot_keeps_its_own_ends(user):
+    """
+    Trimming 4 bp from each end unconditionally would hide a mismatched insert.
+    When the array's ends are not the scars this backbone retains, nothing is
+    trimmed, so the product is visibly wrong rather than quietly 8 bp short.
+    """
+    bb = _acceptor(user, "GGAG", "CGCT", enzyme="BsaI", name="mismatch-acc")
+    array = "TTAA" + "TATTAACCGGTTAACCGGAT" * 6 + "AAGG"   # neither end is a scar
+
+    from app.services.plasmid_assembly import assemble_level1_guide_plasmid
+    pl = assemble_level1_guide_plasmid(
+        backbone=bb, array_sequence=array, position=1, name="mismatch",
+        owner_id=user.id, l2_overhang_5prime="TGCC", l2_overhang_3prime="GCAA",
+    )
+    assert "GGAGTTAA" in pl.assembled_sequence
+
+
+def test_a_part_serves_its_two_sizes_under_their_own_names(user):
+    """
+    One bare `size` was read as whichever size the reader expected, and for a
+    guide module the two differ by a factor of fourteen. Both are served, each
+    named for what it is.
+    """
+    pl = _guide_l1_plasmid(user, name="gp-named")
+    served = Part.get_by_id(pl.metadata["created_part_id"]).to_dict()
+
+    assert served["part_size"] == len(served["sequence"])
+    assert served["plasmid_size"] == len(pl.assembled_sequence)
+    assert served["plasmid_size"] > served["part_size"]
+    # The old names still mean what they always meant.
+    assert served["length"] == served["part_size"]
+    assert served["size"] == served["plasmid_size"]
+
+
+def test_an_estimated_plasmid_size_says_it_is_estimated(user):
+    """
+    With no size and no linked plasmid the size is an approximation. The record
+    must say so, or the guess is read as a measurement.
+    """
+    part = Part.create(
+        name="orphan-module", part_type="NonCodingOther",
+        sequence="GGAG" + "ATGCATGCAT" * 10 + "CGCT",
+        overhang_5prime="GGAG", overhang_3prime="CGCT",
+        lab_source="pa", contributor=user.username,
+    )
+    served = Part.get_by_id(part.id).to_dict()
+
+    assert served["plasmid_size_recorded"] is False
+    assert served["plasmid_size"] == served["part_size"] + 2500
+
+    linked = _guide_l1_plasmid(user, name="gp-recorded")
+    known = Part.get_by_id(linked.metadata["created_part_id"]).to_dict()
+    assert known["plasmid_size_recorded"] is True

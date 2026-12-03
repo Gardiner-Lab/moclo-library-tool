@@ -157,10 +157,17 @@ def create_parts(user):
             ]
         }
 
-    The array position of each guide is its index in the list (1-based). The
-    stored Part sequence is the FULL assembled Level 0 module (real toolkit
-    vector with the guide spliced in), with the MoClo cloning strategy and oligo
-    annealing protocol saved in the part's comments.
+    The array position of each guide is its index in the list (1-based).
+
+    The stored Part sequence is the fragment BsaI RELEASES from the assembled
+    Level 0 module — the tRNA-sgRNA body flanked by the array's 4 bp fusion
+    overhangs for that position — not the whole module plasmid. (It was the
+    whole plasmid before MoClo 1.25.1, which also had the module declare the
+    guide OLIGO's overhangs, TGCA/AAAC, instead of the array's fusion sites.)
+    The part's `size` column deliberately remains the SOURCE plasmid's length,
+    because that is the DNA pipetted into the reaction, and `plasmid_id` names
+    that vector. The MoClo cloning strategy and oligo annealing protocol are
+    saved in the part's comments.
 
     Response (201): { "parts": [ {part summary}, ... ], "message": "..." }
     """
