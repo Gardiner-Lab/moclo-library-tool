@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `other_acceptors_in_range` so the rest are not hidden, and the report is capped at ten with
     "Showing the 10 strongest of 20 candidate pairs". That cassette now reports 10.
 
+- **The screen said there was no promoter when one was on the same page.** Only visible by
+  looking at a cassette: the caveat read "no transcription start site and no non-coding part
+  before the CDS" on a unit with a 35S promoter in it. Adjacent MoClo parts SHARE their 4 bp
+  scar, so a promoter handing over an `AATG` overhang ends four bases PAST the ATG it hands
+  over — the demo 35S runs 0-520 with the start codon at 517. Asking which part ends before the
+  CDS therefore found no promoter at all. It now asks which part the CDS starts in, and the
+  caveat names the part and its length.
+
 - **A part's plasmid size named a record id instead of a plasmid.** The detail panel read "the
   plasmid you pipette — b4652738-3e3a-4637-9457-924038b21830". `plasmid_id` holds two different
   kinds of thing: a readable vector name for an uploaded part, and a FinalPlasmid's uuid for one

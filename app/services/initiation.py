@@ -94,7 +94,14 @@ def _leader_start(boundaries: List[Dict[str, Any]], cds_start: int) -> Dict[str,
         ptype = str(part.get('part_type') or '')
         if ptype == 'Coding':
             continue
-        if part.get('end_pos', 0) <= cds_start:
+        # Which part the CDS starts in, not which part ends before it. Adjacent
+        # MoClo parts SHARE their 4 bp scar, so a promoter whose 3' overhang is
+        # AATG ends four bases PAST the ATG it hands over: the demo 35S runs
+        # 0-520 while the start codon sits at 517. Testing `end_pos <=
+        # cds_start` therefore found no promoter at all and the screen told the
+        # reader there was no non-coding part before the CDS, with one plainly
+        # on the same page.
+        if part.get('start_pos', 0) < cds_start:
             best = part
 
     # Cap it. A promoter PART is not a leader: the demo 35S part is 520 bp and

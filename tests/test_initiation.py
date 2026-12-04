@@ -393,3 +393,23 @@ def test_a_long_list_is_cut_and_says_how_many_it_found():
         assert len(found['pairs']) == MAX_REPORTED
         assert found['truncated'] is True
         assert 'strongest of' in ' '.join(splice_warnings(found))
+
+
+def test_the_promoter_is_found_even_though_it_ends_past_the_start_codon():
+    """
+    Adjacent MoClo parts share their 4 bp scar, so a promoter handing over an
+    AATG overhang ends FOUR BASES PAST the ATG: the demo 35S runs 0-520 with
+    the start codon at 517. Asking which part ends before the CDS found no
+    promoter and told the reader there was none, with one on the same page.
+    """
+    promoter = 'GGAG' + 'CCCCCCCCCCCCCCCCCCC' + 'AATG'   # ends ON the ATG
+    cds = 'AAACCCGGGTAA'
+    seq = promoter + cds
+    cds_start = len(promoter) - 3                        # the ATG of the shared AATG
+    assert seq[cds_start:cds_start + 3] == 'ATG'
+
+    found = upstream_atgs(seq, cds_start,
+                          boundaries(('DEMO p35S', 'NonCodingPromoter', 0, len(promoter), []),
+                                     ('CDS', 'Coding', len(promoter), len(seq), [])))
+    assert 'DEMO p35S' in found['leader_from']
+    assert 'no non-coding part' not in (found['note'] or '')
