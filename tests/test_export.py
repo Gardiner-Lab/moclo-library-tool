@@ -572,11 +572,8 @@ def test_generate_genbank_origin_section(sample_cassette):
         elif parts:
             sequence_from_genbank += ''.join(parts)
 
-    # The export wraps the assembled sequence in Type IIS (BpiI) sites so the
-    # file is a re-cloneable MoClo unit; the body must be present verbatim.
-    from app.services.export import _wrap_with_typeiis
-    wrapped, _ = _wrap_with_typeiis(sample_cassette.assembled_sequence, 'BpiI')
-    assert sequence_from_genbank == wrapped.lower()
+    # The export adds nothing: the file is the cassette's own sequence.
+    assert sequence_from_genbank == sample_cassette.assembled_sequence.lower()
     assert sequence_lower in sequence_from_genbank
 
 
@@ -631,10 +628,10 @@ def test_generate_genbank_part_annotations(temp_db, sample_user):
     assert 'NonCodingPromoter' in genbank
     assert 'Coding' in genbank
 
-    # Positions are offset by the 5' BpiI wrapper (8 nt): part1 (20 bases) 9..28,
-    # part2 (16 less its shared 4 bp scar) 29..40
-    assert '9..28' in genbank
-    assert '29..40' in genbank
+    # Nothing is prepended, so part1 (20 bases) runs 1..20 and part2 (16 less
+    # its shared 4 bp scar) 21..32.
+    assert '1..20' in genbank
+    assert '21..32' in genbank
 
 
 def test_generate_genbank_part_metadata(temp_db, sample_user):
@@ -894,7 +891,8 @@ def test_generate_genbank_multiple_parts(temp_db, sample_user):
     assert 'Terminator' in genbank
 
     # 3 part features + 1 top-level cassette feature + 2 Type IIS site features
-    assert genbank.count('misc_feature') == 6
+    # 4 part annotations; the two invented Type IIS site features are gone.
+    assert genbank.count('misc_feature') == 4
 
 
 def test_generate_genbank_sequence_lowercase(sample_cassette):
@@ -952,10 +950,11 @@ def test_generate_genbank_preserves_sequence_integrity(sample_cassette):
         if parts and parts[0].isdigit():
             sequence_from_genbank += ''.join(parts[1:])
 
-    # The assembled sequence must survive verbatim inside the BpiI-wrapped export.
-    assert sample_cassette.assembled_sequence.upper() in sequence_from_genbank.upper()
-    assert sequence_from_genbank.upper().startswith('GAAGAC')
-    assert sequence_from_genbank.upper().endswith('GTCTTC')
+    # The export is the assembled sequence and nothing else - in particular it
+    # no longer opens and closes on BpiI sites that exist nowhere.
+    assert sequence_from_genbank.upper() == sample_cassette.assembled_sequence.upper()
+    assert not sequence_from_genbank.upper().startswith('GAAGAC')
+    assert not sequence_from_genbank.upper().endswith('GTCTTC')
 
 
 def test_generate_genbank_feature_positions_correct(temp_db, sample_user):
@@ -991,9 +990,9 @@ def test_generate_genbank_feature_positions_correct(temp_db, sample_user):
     
     genbank = generate_genbank(cassette)
 
-    # Positions are offset by the 8 nt 5' BpiI wrapper.
-    assert '9..24' in genbank   # Part1
-    assert '25..36' in genbank  # Part2
+    # No wrapper, so the first part starts at base 1.
+    assert '1..16' in genbank   # Part1
+    assert '17..28' in genbank  # Part2
 
 
 def test_generate_genbank_all_part_types(temp_db, sample_user):
@@ -1624,3 +1623,107 @@ def test_a_cassette_exports_as_snapgene(sample_cassette):
     exported = SeqIO.read(StringIO(genbank), 'genbank')
     assert str(record.seq).upper() == str(exported.seq).upper()
     assert len(record.features) == len(exported.features)
+
+
+# ---------------------------------------------------------------------------
+# A downloaded record is its own sequence, and says both of its sizes.
+#
+# The export used to add synthetic Type IIS sites - 7 bp each side for BsaI,
+# 8 for BpiI - so a 142 bp Level 0 guide module downloaded as a 156 bp file and
+# the LOCUS length never matched the size the library reported. The sites
+# existed nowhere; they were invented at download time.
+# ---------------------------------------------------------------------------
+
+def _locus_and_bases(gb):
+    import re
+    locus = re.search(r'LOCUS\s+\S+\s+(\d+) bp', gb)
+    bases = re.sub(r'[^acgtnACGTN]', '', gb.split('ORIGIN', 1)[1]) if 'ORIGIN' in gb else ''
+    return (int(locus.group(1)) if locus else None), bases
+
+
+def test_a_part_downloads_as_exactly_itself(temp_db, sample_user):
+    from app.models.part import Part
+    from app.services.export import generate_part_genbank
+
+    body = 'GGAG' + 'ATGCATGCAT' * 12 + 'CGCT'
+    part = Part.create(name='exact', part_type='NonCodingOther', sequence=body,
+                       overhang_5prime='GGAG', overhang_3prime='CGCT',
+                       lab_source='lab', contributor=sample_user.username, level='0')
+
+    locus, bases = _locus_and_bases(generate_part_genbank(part))
+    assert locus == len(body), 'LOCUS is the part, with nothing added'
+    assert bases.upper() == body.upper(), 'the sequence is the stored sequence'
+
+
+def test_no_restriction_site_is_invented_at_download(temp_db, sample_user):
+    """The old wrapper wrote GGTCTC/GAAGAC into a file whose part has neither."""
+    from app.models.part import Part
+    from app.services.export import generate_part_genbank
+
+    body = 'GGAG' + 'ATGCATGCAT' * 12 + 'CGCT'
+    for level in ('0', '1', '2', None):
+        part = Part.create(name=f'nosites-{level}', part_type='NonCodingOther',
+                           sequence=body, overhang_5prime='GGAG', overhang_3prime='CGCT',
+                           lab_source='lab', contributor=sample_user.username, level=level)
+        _, bases = _locus_and_bases(generate_part_genbank(part))
+        up = bases.upper()
+        assert len(up) == len(body), f'level {level!r} changed the length'
+        for site in ('GGTCTC', 'GAGACC', 'GAAGAC', 'GTCTTC'):
+            assert site not in up, f'level {level!r} invented a {site} site'
+
+
+def test_a_part_file_carries_both_of_its_sizes(temp_db, sample_user):
+    """
+    The two numbers are very different - a 142 bp guide module lives in a
+    1,978 bp plasmid - so the file names both rather than leaving a reader to
+    guess which one it is holding.
+    """
+    from app.models.part import Part
+    from app.services.export import generate_part_genbank
+
+    body = 'GGAG' + 'ATGCATGCAT' * 12 + 'CGCT'
+    part = Part.create(name='twosizes', part_type='NonCodingOther', sequence=body,
+                       overhang_5prime='GGAG', overhang_3prime='CGCT',
+                       lab_source='lab', contributor=sample_user.username,
+                       level='0', size=1978)
+
+    gb = generate_part_genbank(part)
+    assert f'/part_size="{len(body)}"' in gb
+    assert '/plasmid_size="1978"' in gb
+    assert 'what you pipette' in gb
+
+
+def test_a_part_with_no_separate_plasmid_size_says_only_the_one(temp_db, sample_user):
+    """Repeating the same number under two names is its own kind of confusing."""
+    from app.models.part import Part
+    from app.services.export import generate_part_genbank
+
+    body = 'GGAG' + 'ATGCATGCAT' * 12 + 'CGCT'
+    part = Part.create(name='onesize', part_type='NonCodingOther', sequence=body,
+                       overhang_5prime='GGAG', overhang_3prime='CGCT',
+                       lab_source='lab', contributor=sample_user.username,
+                       level='0', size=len(body))
+
+    gb = generate_part_genbank(part)
+    assert f'/part_size="{len(body)}"' in gb
+    assert '/plasmid_size=' not in gb
+
+
+def test_a_downloaded_part_can_be_read_back(temp_db, sample_user):
+    """
+    Dropping the sites is only safe because the parser falls back to the
+    overhang qualifiers the file still carries.
+    """
+    from app.models.part import Part
+    from app.services.export import generate_part_genbank
+    from app.services.part_genbank_parser_v2 import parse_part_genbank
+
+    body = 'GGAG' + 'ATGCATGCAT' * 12 + 'CGCT'
+    part = Part.create(name='roundtrip', part_type='NonCodingOther', sequence=body,
+                       overhang_5prime='GGAG', overhang_3prime='CGCT',
+                       lab_source='lab', contributor=sample_user.username, level='0')
+
+    read_back = parse_part_genbank(generate_part_genbank(part))
+    assert read_back['sequence'].upper() == body.upper()
+    assert read_back['overhang_5prime'] == 'GGAG'
+    assert read_back['overhang_3prime'] == 'CGCT'
