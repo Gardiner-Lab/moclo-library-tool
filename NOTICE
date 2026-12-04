@@ -17,16 +17,30 @@ al. (2020); both are cited in the interface where they are used.
     toolkit for genome editing in plants. BMC Plant Biology 20:179.
     https://doi.org/10.1186/s12870-020-02388-2
 
-Three rules in the digest logic are taken from SpliceCraft, a terminal-native
-plasmid workbench by Sebastian Cocioba (Binomica Labs), MIT licensed:
+This tool borrows from SpliceCraft, a terminal-native plasmid workbench by
+Sebastian Cocioba (Binomica Labs), MIT licensed: one vendored file, and
+several rules in the digest and pre-mRNA screens that are our own code written
+from its reasoning. Both are itemised below.
 
     Cocioba S. SpliceCraft: a terminal-native plasmid workbench for molecular
     cloning. https://github.com/Binomica-Labs/SpliceCraft
     Concept DOI: 10.5281/zenodo.21960400
 
-No SpliceCraft code is used or derived from. What was taken is the reasoning,
-and in each case we found the matching defect in our own code and wrote our own
-implementation and tests:
+One SpliceCraft FILE is vendored, and it is the only one:
+
+  - app/services/vendor/splicecraft_kozak_model.py, taken unmodified apart
+    from a header naming its origin. It is the calibrated plant
+    translation-initiation matrix - three constants, no imports, no logic -
+    trained on 2,526 genes from 7 plant species. It keeps its own copyright
+    and MIT permission notice, as MIT requires; the full licence text is in
+    LICENSES/MIT-SpliceCraft.txt. MIT is compatible with this project's
+    GPL-3.0, so the combined work ships under GPL-3.0 while that file keeps
+    its own terms. The code that scores against it, in
+    app/services/initiation.py, is ours. Regenerate the file with
+    SpliceCraft's own scripts/calibrate_kozak.py rather than editing it.
+
+Everything else below is reasoning, not code. In each case we found the
+matching defect in our own code and wrote our own implementation and tests:
 
   - Identify a digest's vector half by the markers it carries, not by its
     length. SpliceCraft's `_fragment_has_backbone_marker` exists because the

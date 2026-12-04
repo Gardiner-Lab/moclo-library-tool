@@ -122,7 +122,11 @@
            <a href="https://github.com/Binomica-Labs/SpliceCraft" rel="noopener">SpliceCraft</a>,
            a terminal-native plasmid workbench by Sebastian Cocioba (Binomica Labs), MIT licensed
            (<a href="https://doi.org/10.5281/zenodo.21960400" rel="noopener">10.5281/zenodo.21960400</a>).
-           No SpliceCraft code is used here; the reasoning is: tell a digest's vector half from its
+           One file is used directly: the calibrated plant translation-initiation matrix it was
+           trained on, vendored unchanged under its own MIT notice
+           (<code>LICENSES/MIT-SpliceCraft.txt</code>), which scores how strongly a start codon's
+           context reads against 2,526 genes from seven plant species. Everything else taken is
+           reasoning rather than code: tell a digest's vector half from its
            insert by the markers it carries rather than by which is shorter, refuse by name when a
            digest has more than one reading instead of picking one, and treat a site that runs
            through a plasmid's origin as a site. Applying the third found two faults in this tool

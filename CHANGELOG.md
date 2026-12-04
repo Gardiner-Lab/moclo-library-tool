@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.26.0] - 2026-12-04
+
+### Added
+- **The assembled transcription unit is screened for what the ribosome will actually meet.**
+  Three checks run on every assembly and report through the `warnings` list the cassette and
+  plasmid views already render. All three belong to assembly rather than to any part, because a
+  4 bp fusion scar can CREATE each of these hazards: a codon or a splice site spanning a join
+  exists in neither part alone and appears for the first time in the assembled sequence.
+
+  - **Upstream ATGs.** Every ATG a scanning ribosome meets before the intended start codon,
+    separated into four cases that need different answers: created by a fusion scar; opening a
+    short reading frame that closes before the CDS; reading through out of frame; and in frame,
+    which extends the protein's N terminus rather than competing with it. ATGs that are in the
+    DNA but spliced out of the mature message are subtracted and reported apart — a screen that
+    reports those as hazards cries wolf on a construct that is fine.
+
+  - **Cryptic splice pairs.** Donor/acceptor pairs that could excise part of the coding sequence
+    from the mature mRNA. The ones that matter remove a multiple of three: the protein stays in
+    frame, runs near the right size and is antibody-positive while quietly missing a piece, so a
+    western does not catch it. Deliberately tuned for few strong hits — a candidate must clear a
+    GT donor consensus, a pyrimidine tract before its AG, plant intron spacing, and an AT-rich
+    body, because plant intron recognition depends on it. Labelled `screen: 'consensus'` in its
+    own output: a clean result means "nothing obvious", never "nothing".
+
+  - **Start-codon context, calibrated.** Scored against real plant start codons and reported as
+    a percentile, with a warning only when the context is weak — which is usually fixable by
+    changing the leader rather than the coding sequence. The model keeps its own three refusals:
+    no initiation rate or protein-yield number, no score at all for an ATG with fewer than 12 nt
+    upstream (`None` with a reason, never a `0.0` that would read as neutral), and no window past
+    +4, even though a longer one scores better by reading coding-versus-UTR base composition,
+    which says nothing about initiation.
+
+  Known limitation, reported in every result rather than hidden: the library has no 5'UTR or TSS
+  part type, so the true transcript start is unknown. The leader is taken from the last
+  non-coding part before the CDS, and each result names the assumption it used in `leader_from`.
+
+### Attribution
+- The plant translation-initiation matrix is **vendored** from
+  [SpliceCraft](https://github.com/Binomica-Labs/SpliceCraft) by Sebastian Cocioba (Binomica
+  Labs), MIT licensed, at `app/services/vendor/splicecraft_kozak_model.py` — unmodified apart
+  from a header naming its origin, keeping its own copyright and permission notice, with the full
+  licence in `LICENSES/MIT-SpliceCraft.txt`. MIT is compatible with this project's GPL-3.0, so
+  the combined work ships under GPL-3.0 while that file keeps its own terms. It is data: three
+  constants, no imports, no logic, trained on 2,526 genes from 7 plant species. The code that
+  scores against it is ours. Regenerate it with SpliceCraft's own `scripts/calibrate_kozak.py`
+  rather than editing it.
+
+
 ## [1.25.4] - 2026-12-04
 
 ### Fixed
