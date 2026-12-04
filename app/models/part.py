@@ -130,6 +130,16 @@ class Part:
         self.primer_for_seq = primer_for_seq
         self.features = features
 
+    def _plasmid_size(self):
+        """
+        Both halves of the answer at once, from the one place that knows the
+        rule (`services/plasmid_size.py`). The size and whether it is real are
+        returned together so a caller cannot take the number and forget the
+        caveat — which is the whole failure this guards against.
+        """
+        from app.services.plasmid_size import plasmid_size as _resolve
+        return _resolve(self, self._linked_plasmid_size())
+
     def plasmid_size_is_recorded(self) -> bool:
         """
         Whether `plasmid_size()` is a size this library actually holds, rather
@@ -140,12 +150,7 @@ class Part:
         reaction calculator still wants the approximation, so the number and
         whether it is real are answered separately.
         """
-        try:
-            if self.size:
-                return True
-        except (TypeError, ValueError):
-            pass
-        return self._linked_plasmid_size() is not None
+        return self._plasmid_size().recorded
 
     def _linked_plasmid_size(self) -> Optional[int]:
         """The real length of the plasmid this part links to, if it has one."""
@@ -173,20 +178,7 @@ class Part:
         typical MoClo backbone — ask `plasmid_size_is_recorded()` before showing
         the number as though the library knew it.
         """
-        try:
-            if self.size:
-                return int(self.size)
-        except (TypeError, ValueError):
-            pass
-        linked = self._linked_plasmid_size()
-        if linked is not None:
-            return linked
-        if self.sequence:
-            n = len(self.sequence)
-            # A small module or filler (a dummy, an end-linker) is supplied in a
-            # full vector; a bigger one already reads as a whole plasmid.
-            return n if n >= 2000 else n + 2500
-        return None
+        return self._plasmid_size().size
 
     def to_dict(self) -> Dict[str, Any]:
         """

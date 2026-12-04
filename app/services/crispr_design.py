@@ -1245,17 +1245,11 @@ def _part_plasmid_size(part) -> Optional[int]:
     getter = getattr(part, 'plasmid_size', None)
     if callable(getter):
         return getter()
-    size = getattr(part, 'size', None)
-    try:
-        if size:
-            return int(size)
-    except (TypeError, ValueError):
-        pass
-    seq = getattr(part, 'sequence', None)
-    if seq:
-        n = len(seq)
-        return n if n >= 2000 else n + 2500
-    return None
+    # Anything that is not a Part model still gets the SAME rule, from the one
+    # place that holds it, rather than a second copy of `n + 2500` that is free
+    # to drift away from the first.
+    from app.services.plasmid_size import plasmid_size as _resolve
+    return _resolve(part).size
 
 
 _UUID_RE = _re.compile(

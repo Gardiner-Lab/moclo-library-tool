@@ -7,6 +7,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.25.4] - 2026-12-04
+
+### Fixed
+- **A downloaded record is now its own sequence.** The GenBank export wrapped every part and
+  cassette in synthetic Type IIS sites so the file would be "re-cloneable" — 7 bp each side for
+  BsaI, 8 for BpiI. The effect was that the LOCUS length never matched the size the library
+  reported: a 142 bp Level 0 guide module downloaded as a 156 bp file, and the sites themselves
+  existed nowhere, invented at download time. Nothing is added to the sequence any more. The two
+  sizes a MoClo record has are named in the annotations instead — `/part_size` (this sequence,
+  the fragment the enzyme releases) and `/plasmid_size` (the whole plasmid you pipette) — so
+  neither can be mistaken for the other. Re-uploading still works: the part parser falls back to
+  the `/overhang_5prime`, `/overhang_3prime` and `/moclo_level` qualifiers, which both export
+  paths already wrote, and a round-trip test pins it.
+
+  This also removed the enzyme guess behind it. The wrapper chose BsaI unless the level was
+  exactly `'1'`, so a record with no level recorded got a confident wrong answer — gNP184, the
+  one part in the library with a NULL level, was exported wrapped in BsaI sites when its enzyme
+  is BpiI. With nothing being wrapped there is no enzyme to guess.
+
+- **A site that runs through a plasmid's origin is now found.** A plasmid has no first base, and
+  the one a GenBank file starts at is an artefact of whoever made the file; the same construct
+  from two sources routinely arrives at two rotations. Site finding read the sequence as a line,
+  so a recognition site straddling position 0 was invisible and everything downstream of it
+  failed. Measured by sweeping every rotation of two fixtures:
+
+  - `released_fragment` released nothing at **22 of the 284 rotations** of a Level 1 construct.
+  - `compute_slot_overhangs` found no slot at **81 of the 154 rotations** of a Level 1 acceptor
+    — so a real pICH47742 could be refused as "not an acceptor" for no reason but how its file
+    was rotated.
+
+  `find_sites_circular` pads both ends of the sequence by a full cut window, because a Type IIS
+  enzyme cuts to one side of its site and which side depends on the strand: a forward site near
+  the end needs the bases after it, a reverse site near the start the bases before it. Padding
+  one end fixed half of each number and looked like progress. Slot finding also pairs the last
+  site with the first, and a dropout that runs through the origin is spliced as the contiguous
+  backbone between the two cuts. Both sweeps now pass at every rotation, and both are tests.
+
+### Changed
+- **A digest's vector half is identified by what it carries, not by its length.** Where a stray
+  site gives the digest more than one reading, the annotations decide: a fragment carrying an
+  origin and a resistance marker is the backbone whatever its length, and one carrying lacZ-alpha
+  or ccdB is the dropout. Size is the last resort rather than the first. The old rule — shortest
+  release wins — is right most of the time and silently wrong the moment an insert outgrows its
+  carrier, which is exactly how gNP184 came to be stored as a 5,811 bp "part" when the part was
+  the 1,463 bp transcription unit inside it. New module `app/services/fragment_markers.py`,
+  deliberately biased toward answering "unknown" and falling back, because a false marker would
+  silently pick the wrong half of a digest.
+
+- **`release_or_refuse` refuses by name instead of guessing**, for callers that rewrite a record
+  rather than report on one. It raises `AmbiguousRelease` listing every candidate with its length
+  and overhangs. The repair script was one `--apply` away from rewriting gNP184 to the wrong half
+  of its own digest, and an error a person can act on is the whole difference.
+
+### Attribution
+Those last three rules are taken from [SpliceCraft](https://github.com/Binomica-Labs/SpliceCraft)
+by Sebastian Cocioba (Binomica Labs), MIT licensed, concept DOI
+[10.5281/zenodo.21960400](https://doi.org/10.5281/zenodo.21960400). No SpliceCraft code is used or
+derived from — what was taken is the reasoning, including its bias toward missing a marker rather
+than inventing one and its method of sweeping every rotation. The defects above were found in our
+own code by applying it, and the implementations and tests are our own. See `NOTICE` and the
+About page.
+
+
 ## [1.25.3] - 2026-12-03
 
 ### Fixed
