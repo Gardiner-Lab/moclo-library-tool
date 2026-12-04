@@ -34,6 +34,11 @@ import re
 from typing import Any, Dict, List, Optional
 
 _ATG = re.compile('ATG')
+
+# How far upstream of the start codon to look, with no transcription start site
+# to go on. Plant 5'UTRs are mostly 50-150 bp; this is deliberately generous
+# and still far short of a promoter part, which is the whole point.
+MAX_LEADER = 200
 _STOPS = ('TAA', 'TAG', 'TGA')
 
 
@@ -91,15 +96,31 @@ def _leader_start(boundaries: List[Dict[str, Any]], cds_start: int) -> Dict[str,
             continue
         if part.get('end_pos', 0) <= cds_start:
             best = part
-    if best is not None:
+
+    # Cap it. A promoter PART is not a leader: the demo 35S part is 520 bp and
+    # a plant 5'UTR is nearer 50-150, so reading the whole part reported 6 to
+    # 13 "upstream ATGs" on every ordinary working construct. Those sit in
+    # promoter DNA upstream of the transcription start and are never in the
+    # message, so every one of them is noise — and a screen that fires on
+    # everything gets ignored, which is the one way this feature fails.
+    floor = max(0, cds_start - MAX_LEADER)
+    if best is not None and best['start_pos'] >= floor:
         return {'from': best['start_pos'],
                 'leader_from': f"start of {best.get('part_name') or 'the part before the CDS'}",
                 'note': 'no transcription start site is recorded; the leader is '
                         'taken from the last non-coding part before the CDS'}
-    return {'from': 0,
-            'leader_from': 'start of the assembled sequence',
+    if best is not None:
+        return {'from': floor,
+                'leader_from': f"the {MAX_LEADER} bp before the start codon",
+                'note': f"no transcription start site is recorded and "
+                        f"{best.get('part_name') or 'the part before the CDS'} is "
+                        f"{cds_start - best['start_pos']} bp long, so the leader was "
+                        f"capped at {MAX_LEADER} bp rather than reading promoter "
+                        f"sequence that is never transcribed"}
+    return {'from': floor,
+            'leader_from': f"the {MAX_LEADER} bp before the start codon",
             'note': 'no transcription start site and no non-coding part before '
-                    'the CDS; the whole sequence upstream of the start codon was read'}
+                    'the CDS, so a fixed window upstream of the start codon was read'}
 
 
 def upstream_atgs(

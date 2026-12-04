@@ -59,6 +59,11 @@ MAX_INTRON = 500
 # exons. A GC-rich stretch between a GT and an AG is not spliced.
 MIN_AT_FRACTION = 0.60
 
+# A long list is read as noise and then ignored, so the screen reports the
+# strongest few and says how many it found. "Showing N of M" is the honest
+# shape; a silent cut is not.
+MAX_REPORTED = 10
+
 
 def _at_fraction(seq: str) -> float:
     if not seq:
@@ -133,9 +138,31 @@ def cryptic_pairs(
                 'junction_between': crossing['between'] if crossing else None,
             })
 
-    # The in-frame ones first: those are the ones that still make a protein.
-    out['pairs'].sort(key=lambda p: (not p['in_frame'],
-                                     p['strength'] != 'strong', p['donor']))
+    # ONE acceptor per donor, not every acceptor in range.
+    #
+    # Pairing each donor with each acceptor turned 21 donors into 121 "pairs"
+    # on a Level 2 cassette, 5.8 per donor, which is the noise this screen was
+    # supposed to avoid. A donor has one intron, not six: keep the acceptor
+    # that makes the shortest one, which is the one the spliceosome is most
+    # likely to take, and say how many others that donor could reach so the
+    # count is not quietly hidden.
+    by_donor: Dict[int, Dict[str, Any]] = {}
+    reach: Dict[int, int] = {}
+    for pair in out['pairs']:
+        d = pair['donor']
+        reach[d] = reach.get(d, 0) + 1
+        if d not in by_donor or pair['removes'] < by_donor[d]['removes']:
+            by_donor[d] = pair
+    for d, pair in by_donor.items():
+        pair['other_acceptors_in_range'] = reach[d] - 1
+
+    pairs = sorted(by_donor.values(),
+                   key=lambda p: (not p['in_frame'],
+                                  p['strength'] != 'strong', p['donor']))
+    out['donors_considered'] = len(reach)
+    out['pairs'] = pairs[:MAX_REPORTED]
+    out['pairs_found'] = len(pairs)
+    out['truncated'] = len(pairs) > MAX_REPORTED
     return out
 
 
@@ -169,6 +196,10 @@ def warnings_for(found: Dict[str, Any]) -> List[str]:
             f"{len(made_here)} of these pair(s) span a fusion scar, so they "
             f"exist only in the assembled unit and in no individual part.")
 
+    if found.get('truncated'):
+        out.append(
+            f"Showing the {len(pairs)} strongest of {found.get('pairs_found')} "
+            f"candidate pairs.")
     out.append(
         "Cryptic splice screen is consensus-based: it reports few strong "
         "candidates and will miss real sites a calibrated matrix would find.")

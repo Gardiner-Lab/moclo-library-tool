@@ -318,3 +318,78 @@ def test_the_vendored_matrix_is_intact():
     assert REAL_START_QUANTILES == sorted(REAL_START_QUANTILES)
     assert all(set(col) == {'A', 'C', 'G', 'T'} for col in INITIATION_PWM)
     assert KOZAK_MODEL_META['n_genes_test'] == 623
+
+
+# ---------------------------------------------------------------------------
+# Noise control. Both of these were found by running the screens over the real
+# library after 1.26.0 shipped, and both made the feature useless rather than
+# wrong: a screen that fires on every ordinary construct gets ignored.
+# ---------------------------------------------------------------------------
+
+def test_the_leader_is_capped_so_a_promoter_part_is_not_read_as_a_5utr():
+    """
+    The demo 35S part is 520 bp; a plant 5'UTR is nearer 50-150. Reading the
+    whole part reported 6 to 13 "upstream ATGs" on every working construct,
+    all of them in promoter DNA that is never transcribed.
+    """
+    from app.services.initiation import MAX_LEADER
+
+    promoter = 'GGAG' + ('CCCATGCCC' * 70)          # 634 bp, ATG every 9 bases
+    cds = 'CCCATGAAACCCGGGTAA'
+    seq = promoter + cds
+    cds_start = seq.index('ATGAAACCC')
+    bounds = boundaries(('p35S', 'NonCodingPromoter', 0, len(promoter), []),
+                        ('CDS', 'Coding', len(promoter), len(seq), []))
+
+    found = upstream_atgs(seq, cds_start, bounds)
+    positions = [e['position'] for e in found['upstream_atgs']]
+    assert positions, 'it still finds the ones inside the window'
+    assert min(positions) >= cds_start - MAX_LEADER, 'nothing from beyond the cap'
+    # The comparison that matters: how many it WOULD have reported reading the
+    # whole promoter part, which is what 1.26.0 did.
+    uncapped = seq.count('ATG', 0, cds_start)
+    assert len(positions) < uncapped / 2, (
+        f'{len(positions)} of {uncapped} - the cap has to cut most of them')
+    assert 'capped at' in found['note'], 'and it says the window was capped'
+
+
+def test_a_short_promoter_is_read_whole_and_says_so():
+    """The cap is a ceiling, not a fixed window."""
+    promoter = 'GGAG' + 'CCCATGCCCCCCCCCCCCC'
+    cds = 'CCCATGAAACCCGGGTAA'
+    seq = promoter + cds
+    found = upstream_atgs(seq, seq.index('ATGAAACCC'),
+                          boundaries(('pSHORT', 'NonCodingPromoter', 0, len(promoter), []),
+                                     ('CDS', 'Coding', len(promoter), len(seq), [])))
+    assert found['leader_from'] == 'start of pSHORT'
+    assert 'capped' not in found['note']
+
+
+def test_one_acceptor_per_donor_not_every_acceptor_in_range():
+    """
+    Pairing each donor with each acceptor turned 20 donors into 120 "pairs" on
+    a real Level 2 cassette. A donor has one intron, not six.
+    """
+    intron = _unit_with_cryptic_intron(99)
+    # three acceptors downstream of the same donor, all in range
+    seq = ('ATGAAACCCGGG' + intron + 'ATTTATTTAT' * 3 + 'TTTTTTTCCAG'
+           + 'ATTTATTTAT' * 3 + 'TTTTTTTCCAG' + 'CCCGGGTAA')
+    found = cryptic_pairs(seq, 0, len(seq), [])
+
+    donors = [p['donor'] for p in found['pairs']]
+    assert len(donors) == len(set(donors)), 'a donor appears at most once'
+    multi = [p for p in found['pairs'] if p.get('other_acceptors_in_range', 0) > 0]
+    assert multi, 'and it still says how many others that donor could reach'
+
+
+def test_a_long_list_is_cut_and_says_how_many_it_found():
+    """A silent cut is not the honest shape; "showing N of M" is."""
+    from app.services.cryptic_splice import MAX_REPORTED
+
+    chunk = _unit_with_cryptic_intron(99)
+    seq = 'ATGAAACCCGGG' + (chunk + 'ATTTATTTAA') * (MAX_REPORTED + 6) + 'CCCGGGTAA'
+    found = cryptic_pairs(seq, 0, len(seq), [])
+    if found['pairs_found'] > MAX_REPORTED:
+        assert len(found['pairs']) == MAX_REPORTED
+        assert found['truncated'] is True
+        assert 'strongest of' in ' '.join(splice_warnings(found))

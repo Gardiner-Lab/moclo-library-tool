@@ -847,3 +847,41 @@ def test_multiple_parts_different_ids(temp_db, test_user):
     # All IDs should be unique
     ids = [part1.id, part2.id, part3.id]
     assert len(ids) == len(set(ids))  # No duplicates
+
+
+# ---------------------------------------------------------------------------
+# What to CALL the plasmid a part is supplied in.
+#
+# `plasmid_id` holds two different kinds of thing, and printing it raw put
+# "b4652738-3e3a-4637-9457-924038b21830" on screen beside the plasmid size.
+# Found by looking at the page, not by a test.
+# ---------------------------------------------------------------------------
+
+def test_a_readable_vector_id_is_shown_as_it_is(temp_db, test_user):
+    part = Part.create(
+        name='guide-module', part_type='NonCodingOther',
+        sequence='GATT' + 'ACGTACGTAC' * 12 + 'AAAT',
+        overhang_5prime='GATT', overhang_3prime='AAAT',
+        lab_source='lab', contributor=test_user.username, plasmid_id='pFH113')
+    assert part.plasmid_source_name() == 'pFH113'
+    assert part.to_dict()['plasmid_source_name'] == 'pFH113'
+
+
+def test_a_record_id_is_never_shown_as_a_plasmid_name(temp_db, test_user):
+    """A uuid beside the size tells a reader nothing; say nothing instead."""
+    part = Part.create(
+        name='orphan-unit', part_type='NonCodingOther',
+        sequence='GCAA' + 'ACGTACGTAC' * 12 + 'ACTA',
+        overhang_5prime='GCAA', overhang_3prime='ACTA',
+        lab_source='lab', contributor=test_user.username,
+        plasmid_id='b4652738-3e3a-4637-9457-924038b21830')
+    assert part.plasmid_source_name() is None, 'no plasmid of that id exists'
+
+
+def test_no_source_plasmid_says_nothing(temp_db, test_user):
+    part = Part.create(
+        name='bare', part_type='NonCodingOther',
+        sequence='GGAG' + 'ACGTACGTAC' * 12 + 'CGCT',
+        overhang_5prime='GGAG', overhang_3prime='CGCT',
+        lab_source='lab', contributor=test_user.username)
+    assert part.plasmid_source_name() is None

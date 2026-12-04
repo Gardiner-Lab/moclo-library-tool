@@ -29,6 +29,15 @@ def _rc(seq: str) -> str:
     return ''.join(_COMPLEMENT.get(b, b) for b in reversed(seq.upper()))
 
 
+import re as _re
+
+# A plasmid_id that looks like this is an internal record id, not a name a
+# person would recognise.
+_UUID_RE = _re.compile(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-'
+    r'[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
+
+
 class Part:
     """Part model representing a DNA sequence element in the MoClo library."""
     
@@ -152,6 +161,32 @@ class Part:
         """
         return self._plasmid_size().recorded
 
+    def plasmid_source_name(self) -> Optional[str]:
+        """
+        What to CALL the plasmid this part is supplied in.
+
+        `plasmid_id` holds two different kinds of thing: a readable vector name
+        for an uploaded part ("pFH113"), and a FinalPlasmid's uuid for one this
+        app assembled. Printing it raw put
+        "b4652738-3e3a-4637-9457-924038b21830" on screen next to the plasmid
+        size, which tells a person nothing. Resolve the uuid to the plasmid's
+        name; leave a readable id alone; say nothing rather than show an id
+        that names nothing to a reader.
+        """
+        pid = (self.plasmid_id or '').strip()
+        if not pid:
+            return None
+        if not _UUID_RE.match(pid):
+            return pid
+        try:
+            from app.models.final_plasmid import FinalPlasmid
+            linked = FinalPlasmid.get_by_id(pid)
+            if linked is not None and getattr(linked, 'name', None):
+                return linked.name
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
     def _linked_plasmid_size(self) -> Optional[int]:
         """The real length of the plasmid this part links to, if it has one."""
         if not self.plasmid_id:
@@ -211,6 +246,7 @@ class Part:
             'part_size': len(self.sequence),
             'plasmid_size': self.plasmid_size(),
             'plasmid_size_recorded': self.plasmid_size_is_recorded(),
+            'plasmid_source_name': self.plasmid_source_name(),
         }
         
         # Add extended metadata if present

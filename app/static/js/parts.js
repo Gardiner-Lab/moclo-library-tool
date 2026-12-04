@@ -399,8 +399,11 @@ function plasmidSizeRow(part) {
         // Never state an approximation as a fact: the library does not know this
         // part's vector, so say so rather than let the number be taken for one.
         source = 'estimated — no source plasmid recorded for this part';
-    } else if (part.plasmid_id) {
-        source = `the plasmid you pipette — ${escapeHtml(String(part.plasmid_id))}`;
+    } else if (part.plasmid_source_name) {
+        // The NAME, never the record id. `plasmid_id` holds a readable vector
+        // name for an uploaded part and a uuid for one this app assembled, and
+        // printing it raw put a uuid on screen beside the size.
+        source = `the plasmid you pipette — ${escapeHtml(String(part.plasmid_source_name))}`;
     } else {
         source = 'the plasmid you pipette';
     }

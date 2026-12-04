@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.26.1] - 2026-12-04
+
+### Fixed
+- **The pre-mRNA screens fired on every ordinary construct.** Found by running them over the
+  whole real library after 1.26.0 shipped, and by looking at the pages. Neither defect produced
+  wrong output; both made the feature useless, which is worse, because a screen that warns about
+  everything gets ignored.
+
+  - **The leader was the whole promoter part.** 517 bp of the demo 35S, where a plant 5'UTR is
+    50-150, so every working construct reported 6 to 13 "upstream ATGs" — all of them in promoter
+    DNA upstream of the transcription start, which is never in the message. The leader is now
+    capped at 200 bp, generous for a plant and far short of a promoter part, and the result says
+    when the cap was applied. The demo transcription units now report 2.
+
+  - **Every donor was paired with every acceptor in range.** 21 donors became 121 "pairs" on a
+    Level 2 cassette, 5.8 apiece. A donor has one intron, not six. Each donor now keeps the
+    acceptor giving the shortest intron, the one most likely to be used, with
+    `other_acceptors_in_range` so the rest are not hidden, and the report is capped at ten with
+    "Showing the 10 strongest of 20 candidate pairs". That cassette now reports 10.
+
+- **A part's plasmid size named a record id instead of a plasmid.** The detail panel read "the
+  plasmid you pipette — b4652738-3e3a-4637-9457-924038b21830". `plasmid_id` holds two different
+  kinds of thing: a readable vector name for an uploaded part, and a FinalPlasmid's uuid for one
+  this app assembled. The uuid is now resolved to that plasmid's name, a readable id is shown as
+  it is, and an id that names nothing to a reader is not shown at all.
+
+
 ## [1.26.0] - 2026-12-04
 
 ### Added
