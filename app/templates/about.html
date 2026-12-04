@@ -15,7 +15,7 @@
         <a href="#does">What it does for you</a>
         <a href="#together">With the other tools</a>
         <a href="#sees">Who sees what</a>
-        <a href="#licence">Licence</a>
+        <a href="#licence">Licence and attribution</a>
     </nav>
 
     <section id="holds">
@@ -109,11 +109,26 @@
     </section>
 
     <section id="licence">
-        <h2>Licence</h2>
+        <h2>Licence and attribution</h2>
         <p>Free software under the GNU General Public License v3.0. It uses
            <a href="https://biopython.org/" rel="noopener">Biopython</a> for sequence handling and
            <a href="http://rebase.neb.com/" rel="noopener">REBASE</a> enzyme data; see the <code>NOTICE</code>
            file.</p>
+        <p>The MoClo grammar follows
+           <a href="https://doi.org/10.1371/journal.pone.0016765" rel="noopener">Weber et al. (2011)</a>,
+           and the polycistronic tRNA-sgRNA design in the CRISPR Designer follows
+           <a href="https://doi.org/10.1186/s12870-020-02388-2" rel="noopener">Hahn et al. (2020)</a>.</p>
+        <p>Three rules in the digest logic are taken from
+           <a href="https://github.com/Binomica-Labs/SpliceCraft" rel="noopener">SpliceCraft</a>,
+           a terminal-native plasmid workbench by Sebastian Cocioba (Binomica Labs), MIT licensed
+           (<a href="https://doi.org/10.5281/zenodo.21960400" rel="noopener">10.5281/zenodo.21960400</a>).
+           No SpliceCraft code is used here; the reasoning is: tell a digest's vector half from its
+           insert by the markers it carries rather than by which is shorter, refuse by name when a
+           digest has more than one reading instead of picking one, and treat a site that runs
+           through a plasmid's origin as a site. Applying the third found two faults in this tool
+           that its own tests did not cover &mdash; a Level 1 construct released nothing at 22 of its
+           284 rotations, and a Level 1 acceptor offered no slot at 81 of its 154, which could
+           refuse a real pICH47742 for no reason but how its file was rotated.</p>
     </section>
 </div>
 {% endblock %}

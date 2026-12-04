@@ -1,0 +1,52 @@
+MoClo Library Tool
+Copyright (C) 2026 Gardiner Lab, Utrecht University
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, version 3 or (at your option) any later version. See LICENSE.
+
+The MoClo grammar implemented here follows the system of Weber et al. (2011),
+and the polycistronic tRNA-sgRNA design in the CRISPR Designer follows Hahn et
+al. (2020); both are cited in the interface where they are used.
+
+    Weber E, Engler C, Gruetzner R, Werner S, Marillonnet S (2011). A modular
+    cloning system for standardized assembly of multigene constructs. PLoS ONE
+    6(2):e16765. https://doi.org/10.1371/journal.pone.0016765
+
+    Hahn F, Korolev A, Sanjurjo Loures L, Nekrasov V (2020). A modular cloning
+    toolkit for genome editing in plants. BMC Plant Biology 20:179.
+    https://doi.org/10.1186/s12870-020-02388-2
+
+Three rules in the digest logic are taken from SpliceCraft, a terminal-native
+plasmid workbench by Sebastian Cocioba (Binomica Labs), MIT licensed:
+
+    Cocioba S. SpliceCraft: a terminal-native plasmid workbench for molecular
+    cloning. https://github.com/Binomica-Labs/SpliceCraft
+    Concept DOI: 10.5281/zenodo.21960400
+
+No SpliceCraft code is used or derived from. What was taken is the reasoning,
+and in each case we found the matching defect in our own code and wrote our own
+implementation and tests:
+
+  - Identify a digest's vector half by the markers it carries, not by its
+    length. SpliceCraft's `_fragment_has_backbone_marker` exists because the
+    "smallest fragment is the dropout" rule breaks as soon as an insert
+    outgrows its carrier vector, and it is deliberately biased toward missing a
+    marker rather than inventing one. Ours is app/services/fragment_markers.py;
+    the keyword sets and the second, opposite reading of stuffer markers
+    (lacZ-alpha, ccdB) are our own.
+
+  - Refuse by name when a digest has more than one reading, rather than
+    resolving it by size. "Never assume the smaller fragment is the payload" is
+    a standing invariant in SpliceCraft, enforced with errors that list every
+    candidate. Ours is `release_or_refuse` in app/services/restriction_sites.py.
+
+  - A plasmid has no first base, so a site that runs through the origin is
+    still a site. SpliceCraft documents measuring this on rotations of a real
+    L0 plasmid. Measuring the same way found two defects here that nothing in
+    our own test suite covered: `released_fragment` returned nothing for 22 of
+    284 rotations of a Level 1 construct, and `compute_slot_overhangs` found no
+    slot in 81 of 154 rotations of a Level 1 acceptor, which would reject a
+    real pICH47742 as "not an acceptor" purely for how its file was rotated.
+    Both are fixed by `find_sites_circular`, and a test now sweeps every
+    rotation.

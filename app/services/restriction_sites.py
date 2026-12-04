@@ -86,6 +86,77 @@ def find_moclo_sites(
     return sites
 
 
+def find_sites_circular(
+    sequence: str,
+    enzyme: str = 'BsaI',
+) -> List[Dict[str, Any]]:
+    """
+    :func:`find_moclo_sites`, but on a circle: a recognition site that runs
+    through the origin is found too.
+
+    A plasmid has no first base. The one a GenBank file happens to start at is
+    an artefact of whoever made the file, and the same construct from two
+    sources routinely arrives at two rotations. `find_moclo_sites` searches a
+    string, so a site straddling position 0 is invisible to it, and a digest
+    that depends on finding both sites then returns nothing at all — the tool
+    said "no release" for a plasmid it would digest perfectly at any other
+    rotation. Measured on a 284 bp fixture: 22 of its 284 rotations.
+
+    Searching the sequence with its own opening bases appended closes the gap.
+    The padding has to cover the whole CUT WINDOW, not just the recognition
+    sequence: a site is only reported once its 4 bp overhang can be read, so
+    padding by the site alone still dropped a site that sat within a dozen
+    bases of the origin — 12 of 284 rotations rather than 22, which looks like
+    progress and is still wrong. Recognition + spacer + overhang is the span
+    that has to be there.
+
+    The padding goes on BOTH ends, because a Type IIS enzyme cuts to one side
+    of its site and which side depends on the strand: a forward site near the
+    end needs the bases after it, a reverse site near the start needs the bases
+    before it. Padding only the end fixed the first and left the second — 6 of
+    284 rotations, all of them the reverse site.
+
+    Sites found inside the padding are copies of ones in the sequence proper,
+    so only hits that land in the original window are kept.
+
+    Sweeping every rotation to find this is SpliceCraft's method (Binomica
+    Labs, MIT; see NOTICE), which documents measuring the same class of bug on
+    rotations of a real L0 plasmid. The numbers above are ours, measured here.
+    """
+    seq = (sequence or '').upper()
+    if enzyme not in MOCLO_ENZYMES:
+        raise ValueError(f"Unknown enzyme: {enzyme}")
+    n = len(seq)
+    rec_len = len(MOCLO_ENZYMES[enzyme]['recognition'])
+    if n <= rec_len:
+        return []
+
+    def _ring(length: int) -> str:
+        """`length` bases of the circle, repeating if the plasmid is tiny."""
+        if length <= 0:
+            return ''
+        return (seq * (length // n + 1))[:length]
+
+    cut_window = rec_len + _ENZYME_SPACER[enzyme] + 4
+    prefix = seq[-cut_window:] if cut_window <= n else _ring(cut_window)
+    padded = prefix + seq + _ring(cut_window)
+    offset = len(prefix)
+
+    found: List[Dict[str, Any]] = []
+    seen = set()
+    for site in find_moclo_sites(padded, enzyme=enzyme, include_reverse=True):
+        pos = site['position'] - offset
+        if pos < 0 or pos >= n:
+            continue                      # a copy living in the padding
+        key = (pos, site['strand'])
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append({**site, 'position': pos})
+    found.sort(key=lambda s: s['position'])
+    return found
+
+
 def _find_sites_on_strand(
     sequence: str,
     enzyme: str,
@@ -518,40 +589,59 @@ def compute_slot_overhangs(
             continue
         spacer = _ENZYME_SPACER[enz]
         sites = sorted(
-            find_moclo_sites(seq, enzyme=enz, include_reverse=True),
+            find_sites_circular(seq, enzyme=enz),
             key=lambda s: s['position']
         )
 
+        n = len(seq)
+
+        def _at(index: int) -> int:
+            """Index on the circle."""
+            return index % n if n else 0
+
+        def _span(start: int, end: int) -> str:
+            """The bases from `start` up to `end`, going the way round the
+            circle that does not pass the other site."""
+            start, end = _at(start), _at(end)
+            return seq[start:end] if start < end else seq[start:] + seq[:end]
+
         slots = []
         slot_number = 1
-        i = 0
-        while i < len(sites) - 1:
-            upstream, downstream = sites[i], sites[i + 1]
+        # Pair each site with the NEXT one round the circle, the last with the
+        # first. A plasmid has no first base, so the pair that makes the slot
+        # is split across position 0 at most rotations of the very same
+        # acceptor: reading the site list as a line found no slot in 81 of the
+        # 154 rotations of the demo L1 acceptor, and a real pICH47742 was
+        # rejected as "not an acceptor" purely for how its file happened to be
+        # rotated. It never read the slot WRONG, which is why this went unseen.
+        used = set()
+        for i in range(len(sites)):
+            j = (i + 1) % len(sites)
+            if i in used or j in used or i == j:
+                continue
+            upstream, downstream = sites[i], sites[j]
             # A slot is an upstream reverse-strand site and a downstream
             # forward-strand site, both facing the dropout between them.
             if upstream['strand'] != 'reverse' or downstream['strand'] != 'forward':
-                i += 1
                 continue
 
             p_up = upstream['position']      # start of the reverse motif on top strand
             p_down = downstream['position']  # start of the forward motif on top strand
 
             # Backbone-retained overhangs sit outside the recognition motifs.
-            oh5_start, oh5_end = p_up - 4 - spacer, p_up - spacer
-            oh3_start, oh3_end = p_down + 6 + spacer, p_down + 10 + spacer
-
-            if oh5_start < 0 or oh3_end > len(seq) or oh5_end >= oh3_start:
-                i += 1
-                continue
-
-            oh5 = seq[oh5_start:oh5_end]
-            oh3 = seq[oh3_start:oh3_end]
+            oh5 = _span(p_up - 4 - spacer, p_up - spacer)
+            oh3 = _span(p_down + 6 + spacer, p_down + 10 + spacer)
             if len(oh5) != 4 or len(oh3) != 4:
-                i += 1
                 continue
 
-            excise_start = oh5_end          # first base after the retained 5' overhang
-            excise_end = oh3_start          # first base of the retained 3' overhang
+            excise_start = _at(p_up - spacer)      # after the retained 5' overhang
+            excise_end = _at(p_down + 6 + spacer)  # first base of the retained 3'
+            if excise_start == excise_end:
+                continue
+            wraps = excise_end < excise_start
+            length = (excise_end - excise_start) % n if wraps else excise_end - excise_start
+            if length <= 0 or length >= n:
+                continue
 
             slots.append({
                 'slot_number': slot_number,
@@ -564,12 +654,16 @@ def compute_slot_overhangs(
                 'excise_end': excise_end,
                 'insertion_start': excise_start,
                 'insertion_end': excise_end,
-                'insertion_length': excise_end - excise_start,
+                # The dropout runs through the origin at this rotation. The
+                # retained backbone is then the CONTIGUOUS piece seq[end:start],
+                # which is what the splice needs to know.
+                'wraps': wraps,
+                'insertion_length': length,
                 'site_5prime': upstream,
                 'site_3prime': downstream,
             })
+            used.update({i, j})
             slot_number += 1
-            i += 2
 
         if slots:
             return slots
@@ -580,7 +674,8 @@ def compute_slot_overhangs(
 def released_fragment(
     sequence: str,
     enzyme: str = 'BpiI',
-    circular: bool = True
+    circular: bool = True,
+    features: Optional[List[Dict[str, Any]]] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Return the fragment a Type IIS digest RELEASES from a finished construct —
@@ -608,6 +703,13 @@ def released_fragment(
       - ``wraps`` (True when it runs through the origin)
       - ``internal_sites`` (recognition motifs of the same enzyme left inside the
         fragment; 0 for a construct that is ready for the next level)
+      - ``chosen_by`` (how this reading was picked when several were possible)
+      - ``alternatives`` (the other readings, so a caller can refuse by name)
+
+    Pass the construct's ``features`` where you have them: when a stray site
+    makes several readings possible, the annotations decide which piece is the
+    vector, and size is only the fallback. See
+    :func:`release_or_refuse` for callers that must not guess at all.
     """
     seq = (sequence or '').upper()
     if enzyme not in MOCLO_ENZYMES or not seq:
@@ -617,7 +719,10 @@ def released_fragment(
     spacer = _ENZYME_SPACER[enzyme]
     n = len(seq)
 
-    sites = find_moclo_sites(seq, enzyme=enzyme, include_reverse=True)
+    # Circular: a site through the origin is a site. Reading it as linear is
+    # how the same plasmid at a different rotation returned nothing.
+    sites = (find_sites_circular(seq, enzyme=enzyme) if circular
+             else find_moclo_sites(seq, enzyme=enzyme, include_reverse=True))
     forward = [s['position'] for s in sites if s['strand'] == 'forward']
     reverse = [s['position'] for s in sites if s['strand'] == 'reverse']
     if not forward or not reverse:
@@ -628,7 +733,12 @@ def released_fragment(
         for p_rev in reverse:
             start = p_fwd + len(rec) + spacer   # first base of the 5' overhang
             end = p_rev - spacer                # first base after the 3' overhang
-            if start > n or end < 0:
+            if circular:
+                # The cut can fall past the end, or before the start, of the
+                # string we happen to hold. On a circle both are ordinary.
+                start %= n
+                end %= n
+            elif start > n or end < 0:
                 continue
             if end > start:
                 body = seq[start:end]
@@ -652,11 +762,105 @@ def released_fragment(
 
     if not candidates:
         return None
+
     # A construct that is ready for the next level has exactly one clean pair.
-    # Where a stray site makes several readings possible, the shortest release
-    # with the fewest sites left inside it is the one the enzyme gives.
+    # Where a stray site makes several readings possible, prefer the one with
+    # the fewest sites left inside it, then the shortest.
     candidates.sort(key=lambda c: (c['internal_sites'], len(c['sequence'])))
-    return candidates[0]
+
+    # Size is the LAST resort, not the first.
+    #
+    # Picking the shortest release is right most of the time and silently wrong
+    # the moment an insert outgrows its carrier — a stacked Level 2 insert in a
+    # small backbone, or a Level 1 unit in a binary vector. gNP184 was stored
+    # as a 5,811 bp "part" and only its features (RB T-DNA repeat, trfA, ori,
+    # AmpR, oriV, LB) showed that the big piece was the vector. So when the
+    # construct is annotated, read the annotations first: a candidate carrying
+    # an origin and a resistance marker is the backbone, whatever its length.
+    chosen_by = 'only' if len(candidates) == 1 else 'fewest sites, then size'
+    if features and len(candidates) > 1:
+        from app.services.fragment_markers import classify_fragment
+        verdicts = [
+            (c, classify_fragment(features_in_fragment(features, c, n)))
+            for c in candidates
+        ]
+        inserts = [c for c, v in verdicts if v == 'insert']
+        not_backbone = [c for c, v in verdicts if v != 'backbone']
+        if len(inserts) == 1:
+            candidates = [inserts[0]] + [c for c in candidates if c is not inserts[0]]
+            chosen_by = 'carries a stuffer marker'
+        elif len(not_backbone) == 1:
+            candidates = [not_backbone[0]] + [c for c in candidates if c is not not_backbone[0]]
+            chosen_by = 'the others carry backbone markers'
+
+    best = dict(candidates[0])
+    best['chosen_by'] = chosen_by
+    # What else the digest could have been read as, so a caller that must not
+    # guess can refuse by name instead of trusting this ordering.
+    best['alternatives'] = [
+        {'length': len(c['sequence']),
+         'overhang_5prime': c['overhang_5prime'],
+         'overhang_3prime': c['overhang_3prime']}
+        for c in candidates[1:]
+    ]
+    return best
+
+
+class AmbiguousRelease(Exception):
+    """
+    A digest that releases more than one plausible fragment, where guessing is
+    not allowed. ``candidates`` lists each one, longest first.
+    """
+
+    def __init__(self, message: str, candidates: List[Dict[str, Any]]):
+        self.candidates = candidates
+        super().__init__(message)
+
+
+def release_or_refuse(
+    sequence: str,
+    enzyme: str = 'BpiI',
+    circular: bool = True,
+    features: Optional[List[Dict[str, Any]]] = None,
+    what: str = 'this record',
+) -> Dict[str, Any]:
+    """
+    :func:`released_fragment`, for callers that must not guess — anything that
+    REWRITES a record rather than reporting on one.
+
+    Raises :class:`AmbiguousRelease` naming every candidate when the digest has
+    more than one reading and the annotations did not settle it. "Never assume
+    the smaller fragment is the payload" is SpliceCraft's standing invariant
+    (Binomica Labs, MIT; see NOTICE); this is our own implementation of it.
+    Refusing by name is the point: the repair script was one `--apply` away from rewriting
+    gNP184 to the wrong half of its own digest, and a message that lists both
+    candidates with their lengths and overhangs is something a person can act
+    on, where a silently chosen fragment is not.
+    """
+    released = released_fragment(sequence, enzyme=enzyme, circular=circular,
+                                 features=features)
+    if released is None:
+        raise AmbiguousRelease(
+            f"{what}: {enzyme} does not release anything from this sequence — "
+            f"it needs one forward and one reverse site facing the fragment.",
+            [])
+    if released['alternatives'] and released['chosen_by'] in (
+            'only', 'fewest sites, then size'):
+        rows = [{'length': len(released['sequence']),
+                 'overhang_5prime': released['overhang_5prime'],
+                 'overhang_3prime': released['overhang_3prime']}]
+        rows += released['alternatives']
+        rows.sort(key=lambda r: -r['length'])
+        shown = ', '.join(
+            f"{r['length']} bp {r['overhang_5prime']}..{r['overhang_3prime']}"
+            for r in rows)
+        raise AmbiguousRelease(
+            f"{what}: {enzyme} releases {len(rows)} different fragments "
+            f"({shown}), and nothing in the annotations says which is the "
+            f"part. Annotate the backbone's origin or resistance marker, or "
+            f"remove the extra {enzyme} site, then run this again.",
+            rows)
+    return released
 
 
 def features_in_fragment(

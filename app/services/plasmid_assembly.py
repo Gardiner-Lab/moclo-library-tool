@@ -563,6 +563,14 @@ def splice_into_slot(
         seq = seq[4:-4]
         trimmed = 4
 
+    if end < start:
+        # The dropout runs through the origin at this rotation of the acceptor,
+        # so the retained backbone is the one contiguous piece between the two
+        # cuts and the product is simply that plus the insert. A plasmid has no
+        # first base, so this is the same molecule as the ordinary case, set
+        # down starting somewhere else.
+        return backbone_seq[end:start] + seq, trimmed
+
     return backbone_seq[:start] + seq + backbone_seq[end:], trimmed
 
 
