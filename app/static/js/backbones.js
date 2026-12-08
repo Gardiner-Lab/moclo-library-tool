@@ -20,11 +20,11 @@ async function initBackbones() {
     // Set up event listeners
     document.getElementById('uploadForm').addEventListener('submit', handleUpload);
     document.getElementById('searchInput').addEventListener('input', handleSearch);
-    document.getElementById('refreshBtn').addEventListener('click', loadBackbones);
     document.getElementById('backboneFile').addEventListener('change', handleFileSelect);
 
-    // Load backbones
+    // Load backbones, and again when the tab comes back into view
     await loadBackbones();
+    reloadWhenShown(() => loadBackbones({ quiet: true }));
 }
 
 /**
@@ -114,36 +114,42 @@ async function handleUpload(event) {
 }
 
 /**
- * Load all backbones
+ * Load all backbones. Quiet (a reload behind the page, after an edit or on coming back to the tab):
+ * no spinner, and a failure leaves the list as it was. The search typed is kept either way.
  */
-async function loadBackbones() {
+async function loadBackbones({ quiet = false } = {}) {
     const container = document.getElementById('backbonesContainer');
     const loadingState = document.getElementById('loadingState');
     const errorState = document.getElementById('errorState');
     const emptyState = document.getElementById('emptyState');
     
     // Show loading, hide others
-    container.style.display = 'none';
-    loadingState.style.display = 'flex';
-    errorState.style.display = 'none';
-    emptyState.style.display = 'none';
+    if (!quiet) {
+        container.style.display = 'none';
+        loadingState.style.display = 'flex';
+        errorState.style.display = 'none';
+        emptyState.style.display = 'none';
+    }
     
     try {
         const response = await apiRequest('/api/backbones');
         allBackbones = response.backbones || [];
-        filteredBackbones = [...allBackbones];
         
         // Hide loading
         loadingState.style.display = 'none';
+        errorState.style.display = 'none';
         
         if (allBackbones.length === 0) {
+            container.style.display = 'none';
             emptyState.style.display = 'block';
         } else {
+            emptyState.style.display = 'none';
             container.style.display = 'grid';
-            renderBackbones();
+            applyFilter();
         }
         
     } catch (error) {
+        if (quiet) return;
         loadingState.style.display = 'none';
         errorState.style.display = 'block';
         errorState.querySelector('.error-message').textContent = `Failed to load backbones: ${error.message}`;
@@ -924,8 +930,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (response.ok) {
                     showFlashMessage('Backbone updated successfully', 'success');
                     closeEditBackbone();
-                    // Refresh the list
-                    initBackbones();
+                    // Bring the list up to date. Not initBackbones(): that adds the page's listeners
+                    // again, so each edit made the next upload go twice.
+                    loadBackbones({ quiet: true });
                 } else {
                     showFlashMessage(result.message || 'Failed to update backbone', 'error');
                 }

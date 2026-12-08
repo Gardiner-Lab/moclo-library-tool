@@ -19,9 +19,6 @@
                 <img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/wrench.svg') }}" alt=""> Re-scan Overhangs
             </button>
             {% endif %}
-            <button id="refreshBtn" class="btn btn-secondary" title="Refresh backbones">
-                <img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/refresh.svg') }}" alt=""> Refresh
-            </button>
             <button id="showUploadBtn" class="btn btn-primary" onclick="showUploadForm()">
                 <img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/add.svg') }}" alt=""> Upload Backbone
             </button>
@@ -307,8 +304,8 @@
                 alert(`✓ Re-scanned ${data.total} backbone${data.total === 1 ? '' : 's'}.\n\n`
                     + `Overhangs brought up to date: ${data.updated}\n`
                     + `Could not be read: ${data.failed}`);
-                // Refresh the backbones list
-                initBackbones();
+                // Bring the backbones list up to date (not initBackbones(), which adds its listeners again)
+                loadBackbones({ quiet: true });
             } else {
                 alert(`Error: ${data.message || 'Failed to fix backbones'}`);
             }

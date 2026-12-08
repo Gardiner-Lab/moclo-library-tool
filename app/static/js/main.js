@@ -204,3 +204,17 @@ function escapeHtml(text) {
     div.textContent = text == null ? '' : String(text);
     return div.innerHTML;
 }
+
+/**
+ * Keep a list page current without a Refresh button: reload it, quietly, when the tab is shown again
+ * (back from another tab or window), as someone else may have added or removed something meanwhile.
+ * Not more than once in 15 seconds, so flicking between tabs does not refetch each time.
+ */
+function reloadWhenShown(reload) {
+    let last = Date.now();
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible' || Date.now() - last < 15000) return;
+        last = Date.now();
+        reload();
+    });
+}

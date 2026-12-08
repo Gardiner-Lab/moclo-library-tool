@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.26.2] - 2026-12-08
+
+### Changed
+- **No Refresh button on Assembled Plasmids, Backbones or My Cassettes.** The lists keep themselves
+  current instead: they reload, without a spinner, when the tab is shown again (someone else may have
+  added or removed something meanwhile), and the search typed is kept. Refresh used to clear the search
+  while leaving its words in the box, so the box and the list disagreed.
+
+### Fixed
+- **A plasmid renamed in its detail window kept its old name on its card** until the page was reloaded.
+  Saving now updates the list behind the window too.
+- **After a backbone was edited, the next upload was sent twice.** Saving an edit, or re-scanning the
+  overhangs, set the whole page up again and added its listeners a second time; it now only reloads
+  the list.
+
 ## [1.26.1] - 2026-12-04
 
 ### Fixed

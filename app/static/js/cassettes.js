@@ -11,10 +11,9 @@ let currentCassetteDetail = null;
  */
 async function initCassettes() {
     // Set up event listeners
-    document.getElementById('refreshCassettes').addEventListener('click', loadCassettes);
-
-    // Load cassettes
+    // Load cassettes, and again when the tab comes back into view
     await loadCassettes();
+    reloadWhenShown(() => loadCassettes({ quiet: true }));
 
     // Open a cassette's details if ?view=<id> is in the URL (as from a saved construct on the dashboard)
     const viewId = new URLSearchParams(window.location.search).get('view');
@@ -22,11 +21,12 @@ async function initCassettes() {
 }
 
 /**
- * Load all cassettes for the current user
+ * Load all cassettes for the current user. Quiet (a reload behind the page, on coming back to the tab):
+ * no spinner, and a failure leaves the list as it was.
  */
-async function loadCassettes() {
+async function loadCassettes({ quiet = false } = {}) {
     const container = document.getElementById('cassettesContainer');
-    container.innerHTML = `
+    if (!quiet) container.innerHTML = `
         <div class="loading-state">
             <div class="spinner"></div>
             <p>Loading cassettes...</p>
@@ -38,6 +38,7 @@ async function loadCassettes() {
         cassettes = response.cassettes || [];
         renderCassettes();
     } catch (error) {
+        if (quiet) return;
         container.innerHTML = `
             <div class="error-state">
                 <div class="error-message">Failed to load cassettes: ${escapeHtml(error.message)}</div>

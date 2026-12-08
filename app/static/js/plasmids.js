@@ -13,10 +13,9 @@ let searchQuery = '';
 async function initPlasmids() {
     // Set up event listeners
     document.getElementById('searchInput').addEventListener('input', handleSearch);
-    document.getElementById('refreshBtn').addEventListener('click', loadPlasmids);
-
-    // Load plasmids
+    // Load plasmids, and again when the tab comes back into view
     await loadPlasmids();
+    reloadWhenShown(() => loadPlasmids({ quiet: true }));
     
     // Auto-open plasmid detail if ?view=<id> is in the URL
     const urlParams = new URLSearchParams(window.location.search);
@@ -27,36 +26,42 @@ async function initPlasmids() {
 }
 
 /**
- * Load all plasmids
+ * Load all plasmids. Quiet (a reload behind the page, after an edit or on coming back to the tab):
+ * no spinner, and a failure leaves the list as it was. The search typed is kept either way.
  */
-async function loadPlasmids() {
+async function loadPlasmids({ quiet = false } = {}) {
     const container = document.getElementById('plasmidsContainer');
     const loadingState = document.getElementById('loadingState');
     const errorState = document.getElementById('errorState');
     const emptyState = document.getElementById('emptyState');
     
     // Show loading, hide others
-    container.style.display = 'none';
-    loadingState.style.display = 'flex';
-    errorState.style.display = 'none';
-    emptyState.style.display = 'none';
+    if (!quiet) {
+        container.style.display = 'none';
+        loadingState.style.display = 'flex';
+        errorState.style.display = 'none';
+        emptyState.style.display = 'none';
+    }
     
     try {
         const response = await apiRequest('/api/plasmids');
         allPlasmids = response.plasmids || [];
-        filteredPlasmids = [...allPlasmids];
         
         // Hide loading
         loadingState.style.display = 'none';
+        errorState.style.display = 'none';
         
         if (allPlasmids.length === 0) {
+            container.style.display = 'none';
             emptyState.style.display = 'block';
         } else {
+            emptyState.style.display = 'none';
             container.style.display = 'grid';
-            renderPlasmids();
+            applyFilter();
         }
         
     } catch (error) {
+        if (quiet) return;
         loadingState.style.display = 'none';
         errorState.style.display = 'block';
         errorState.querySelector('.error-message').textContent = `Failed to load plasmids: ${error.message}`;
@@ -585,6 +590,8 @@ async function savePlasmidMetadata(plasmidId) {
             // get_plasmid adds permission hints; re-fetch to keep them.
             await viewPlasmid(plasmidId);
         }
+        // And the card behind it, so a new name shows there too.
+        loadPlasmids({ quiet: true });
     } catch (error) {
         showFlashMessage(`Failed to save: ${error.message}`, 'error');
     }
