@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.27.0] - 2026-12-11
 ### Changed
 - **The suite's administrator manages accounts, not the lab's work.** Inside the suite, being an
   administrator no longer gives any extra rights over the library: an administrator sees their own
