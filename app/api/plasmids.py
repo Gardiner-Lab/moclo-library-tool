@@ -365,7 +365,8 @@ def get_plasmid(user, plasmid_id):
         payload = plasmid.to_dict()
         payload['can_edit'] = can_edit_plasmid(user, plasmid)
         payload['is_owner'] = (plasmid.owner_id == user.id)
-        payload['viewer_is_admin'] = bool(getattr(user, 'is_admin', False))
+        # Who gets edit access is the call of a lab admin of the owner's lab (not an administrator's).
+        payload['can_manage_access'] = library_access.manages(user, plasmid.owner_id)
         payload['shared_with'] = plasmid_shared_with(plasmid)
         return jsonify(payload), 200
         
@@ -392,8 +393,9 @@ def update_plasmid(user, plasmid_id):
     """
     Edit a plasmid's metadata.
 
-    Allowed for the owner, an admin, or a user the plasmid has been shared with
-    (see metadata['shared_with'], managed by admins). Only the plasmid name and a
+    Allowed for the owner, or a user the plasmid has been shared with (see
+    metadata['shared_with'], managed by a lab admin of the owner's lab). Being an
+    administrator grants nothing here. Only the plasmid name and a
     curated set of descriptive metadata fields can be changed; the sequence,
     owner, assembly provenance and the share list cannot be edited here.
 
@@ -418,8 +420,7 @@ def update_plasmid(user, plasmid_id):
         if not can_edit_plasmid(user, plasmid):
             return jsonify({
                 'error': 'Forbidden',
-                'message': ('You can only edit plasmids you own, are shared on, '
-                            'or if you are an admin.')
+                'message': 'You can only edit plasmids you own or are shared on.'
             }), 403
 
         data = request.get_json(silent=True) or {}

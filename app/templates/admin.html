@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Admin Dashboard — MoClo Library Tool{% endblock %}
+{% block title %}{{ 'MoClo library' if suite_mode else 'Admin Dashboard' }} — MoClo Library Tool{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -71,16 +71,30 @@
 {% endif %}
 
 <div class="admin-tabs">
-  {# Inside the suite, accounts are managed on its dashboard. #}
-  {% if not suite_mode %}<button class="admin-tab active" data-tab="users"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/people.svg') }}" alt=""> Users</button>{% endif %}
+  {# Accounts are the administrator's (inside the suite, managed on its dashboard). The library is a
+     lab admin's to curate, for their own labs: being an administrator grants nothing over it. #}
+  {% if session.get('is_admin') and not suite_mode %}<button class="admin-tab active" data-tab="users"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/people.svg') }}" alt=""> Users</button>{% endif %}
+  {% if curator %}
   <button class="admin-tab" data-tab="parts"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/cassette.svg') }}" alt=""> Parts</button>
-  <button class="admin-tab" data-tab="cassettes"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/cassette.svg') }}" alt=""> Cassettes</button>
   <button class="admin-tab" data-tab="backbones"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/plasmid.svg') }}" alt=""> Backbones</button>
   <button class="admin-tab" data-tab="plasmids"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/plasmid.svg') }}" alt=""> Plasmids</button>
+  {% endif %}
 </div>
+{% if curator and suite_mode %}
+<p class="text-muted" id="curator-note" style="margin: -0.75rem 0 1rem; font-size: 0.875rem;">
+  The parts, backbones and plasmids of the labs you are lab admin of, and those that belong to no lab
+  (such as the MoClo toolkit's). Transcription units stay their owner's and are not listed.
+</p>
+{% elif not curator and not (session.get('is_admin') and not suite_mode) %}
+<p class="text-muted" id="not-curator-note">
+  The MoClo library is curated by lab admins, each for their own labs. You are not a lab admin of any lab,
+  so there is nothing for you here. Being the suite's administrator does not change that: it manages
+  accounts and access, not a lab's work.
+</p>
+{% endif %}
 
 <!-- ── USERS ── -->
-<div id="tab-users" class="admin-section active">
+<div id="tab-users" class="admin-section{% if session.get('is_admin') and not suite_mode %} active{% endif %}">
   <div class="section-header">
     <h2>Users <span class="count-badge" id="users-count">0</span></h2>
     <button class="btn-sm btn-success" id="btn-new-user">+ New User</button>
@@ -107,17 +121,6 @@
   <table class="admin-table">
     <thead><tr><th>Name</th><th>Type</th><th>Contributor</th><th>Lab Source</th><th title="Seen by every lab, not only the contributor's chair group">Reference</th><th>Actions</th></tr></thead>
     <tbody id="parts-tbody"></tbody>
-  </table>
-</div>
-
-<!-- ── CASSETTES ── -->
-<div id="tab-cassettes" class="admin-section">
-  <div class="section-header">
-    <h2>Cassettes <span class="count-badge" id="cassettes-count">0</span></h2>
-  </div>
-  <table class="admin-table">
-    <thead><tr><th>Name</th><th>Owner ID</th><th>Parts</th><th>Created</th><th>Actions</th></tr></thead>
-    <tbody id="cassettes-tbody"></tbody>
   </table>
 </div>
 
@@ -193,19 +196,6 @@
     <div class="modal-actions">
       <button class="btn-sm" id="part-modal-cancel">Cancel</button>
       <button class="btn-sm btn-primary" id="part-modal-save">Save</button>
-    </div>
-  </div>
-</div>
-
-<!-- Edit Cassette -->
-<div class="admin-modal-overlay" id="cassette-modal">
-  <div class="admin-modal-box">
-    <h3>Edit Cassette</h3>
-    <input type="hidden" id="cassette-modal-id">
-    <div class="form-group"><label>Name</label><input type="text" id="cassette-modal-name"></div>
-    <div class="modal-actions">
-      <button class="btn-sm" id="cassette-modal-cancel">Cancel</button>
-      <button class="btn-sm btn-primary" id="cassette-modal-save">Save</button>
     </div>
   </div>
 </div>
@@ -509,62 +499,6 @@ async function deletePart(id) {
   loaders.parts();
 }
 
-// ── CASSETTES ──────────────────────────────────────────────────────────────
-loaders.cassettes = async function() {
-  const data = await apiFetch(`${API}/cassettes`);
-  document.getElementById('cassettes-count').textContent = data.count ?? 0;
-  const tbody = document.getElementById('cassettes-tbody');
-  tbody.innerHTML = '';
-  (data.cassettes || []).forEach(c => {
-    const tr = document.createElement('tr');
-
-    const editBtn = document.createElement('button');
-    editBtn.className = 'btn-sm btn-warning';
-    editBtn.textContent = 'Edit';
-    editBtn.addEventListener('click', () => openEditCassette(c));
-
-    const delBtn = document.createElement('button');
-    delBtn.className = 'btn-sm btn-danger';
-    delBtn.textContent = 'Delete';
-    delBtn.addEventListener('click', () => {
-      if (confirm(`Delete cassette "${c.name}"?`)) deleteCassette(c.id);
-    });
-
-    tr.innerHTML = `
-      <td>${c.name}</td>
-      <td class="truncate" title="${c.owner_id}">${c.owner_id}</td>
-      <td>${c.part_count}</td>
-      <td>${c.created_at ? euDate(c.created_at) : '—'}</td>
-      <td></td>`;
-    const actionTd = tr.querySelector('td:last-child');
-    actionTd.appendChild(editBtn);
-    actionTd.appendChild(delBtn);
-    tbody.appendChild(tr);
-  });
-};
-
-function openEditCassette(c) {
-  document.getElementById('cassette-modal-id').value = c.id;
-  document.getElementById('cassette-modal-name').value = c.name || '';
-  openModal('cassette-modal');
-}
-
-document.getElementById('cassette-modal-cancel').addEventListener('click', () => closeModal('cassette-modal'));
-document.getElementById('cassette-modal-save').addEventListener('click', async () => {
-  const id = document.getElementById('cassette-modal-id').value;
-  const body = { name: document.getElementById('cassette-modal-name').value.trim() };
-  const data = await apiFetch(`${API}/cassettes/${id}`, { method: 'PUT', body: JSON.stringify(body) });
-  if (data.error) { alert(data.error); return; }
-  closeModal('cassette-modal');
-  loaders.cassettes();
-});
-
-async function deleteCassette(id) {
-  const data = await apiFetch(`${API}/cassettes/${id}`, { method: 'DELETE' });
-  if (data.error) { alert(data.error); return; }
-  loaders.cassettes();
-}
-
 // ── BACKBONES ──────────────────────────────────────────────────────────────
 loaders.backbones = async function() {
   const data = await apiFetch(`${API}/backbones`);
@@ -675,7 +609,8 @@ if (document.getElementById('currentVersion')) {
 {
   const wanted = new URLSearchParams(location.search).get('tab');
   const tabs = [...document.querySelectorAll('.admin-tab')];
-  (tabs.find(t => t.dataset.tab === wanted) || tabs[0]).click();
+  const tab = tabs.find(t => t.dataset.tab === wanted) || tabs[0];
+  if (tab) tab.click();
 }
 
 // ── Re-parse parts from .gb files ──────────────────────────────────────────

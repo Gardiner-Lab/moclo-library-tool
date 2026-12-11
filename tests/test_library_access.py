@@ -2,7 +2,8 @@
 Who sees the MoClo library inside Trellis Tools: a record belongs to the labs
 of whoever added it, and is seen by their chair group, by the chair groups that
 group shares its library with, and by everyone when it is a reference record
-(the built-in toolkit, or one an administrator marks). Administrators see all.
+(the built-in toolkit, or one a lab admin marks). The suite's administrator is an
+ordinary account here: no extra rights over any lab's records.
 Outside the suite, everyone sees everything, as before.
 """
 
@@ -74,7 +75,7 @@ def _listed(client, name):
 def test_a_part_is_its_chair_groups(suite, client):
     part = _part('anaCDS', 'ana')
     status = lambda name: client.get(f'/api/parts/{part.id}', headers=who(name)).status_code
-    assert [status(n) for n in ('ana', 'lead', 'zoe', 'tom', 'sol', 'boss')] == [200, 200, 200, 403, 403, 200]
+    assert [status(n) for n in ('ana', 'lead', 'zoe', 'tom', 'sol', 'boss')] == [200, 200, 200, 403, 403, 403]
     assert 'anaCDS' in _listed(client, 'zoe') and 'anaCDS' not in _listed(client, 'tom')
     for route in ('compatible', 'translation', 'download/genbank'):
         assert client.get(f'/api/parts/{part.id}/{route}', headers=who('tom')).status_code == 403
@@ -92,15 +93,20 @@ def test_reference_parts_are_everyones(suite, client):
     kit = _part('kit promoter', 'ana', library_access.PLANT_KIT_SOURCE)
     assert 'toolkit filler' in _listed(client, 'tom')
     assert 'kit promoter' not in _listed(client, 'tom')
-    # An administrator marks it reference; only an administrator may.
+    # A lab admin of its lab marks it reference: not a member, not another lab's admin, not an administrator.
     mark = lambda name, on: client.put('/api/library/reference', headers=who(name),
                                        json={'kind': 'part', 'id': kit.id, 'reference': on})
     assert mark('ana', True).status_code == 403
-    assert mark('boss', True).status_code == 200
+    assert mark('lead2', True).status_code == 403     # a lab lead, not the lab's admin
+    assert mark('jim', True).status_code == 403       # a lab admin, of another lab
+    assert mark('boss', True).status_code == 403      # the suite's administrator
+    assert 'kit promoter' not in _listed(client, 'tom')
+    assert mark('lead', True).status_code == 200
     assert 'kit promoter' in _listed(client, 'tom')
     assert next(p for p in client.get('/api/parts', headers=who('tom')).get_json()['parts']
                 if p['name'] == 'kit promoter')['reference'] is True
-    assert mark('boss', False).status_code == 200
+    assert mark('boss', False).status_code == 403
+    assert mark('lead', False).status_code == 200
     assert 'kit promoter' not in _listed(client, 'tom')
 
 
@@ -110,9 +116,9 @@ def test_the_bundled_plant_kit_is_marked_reference_once(suite, client):
     with get_database().get_connection() as conn:
         library_access.mark_plant_kit(conn.cursor())
     assert 'kit terminator' in _listed(client, 'tom')
-    # Un-marked by an administrator, it stays un-marked through a restart.
-    client.put('/api/library/reference', headers=who('boss'),
-               json={'kind': 'part', 'id': kit.id, 'reference': False})
+    # Un-marked by a lab admin of its lab, it stays un-marked through a restart.
+    assert client.put('/api/library/reference', headers=who('lead'),
+                      json={'kind': 'part', 'id': kit.id, 'reference': False}).status_code == 200
     with get_database().get_connection() as conn:
         library_access.mark_plant_kit(conn.cursor())
     assert 'kit terminator' not in _listed(client, 'tom')
@@ -122,8 +128,9 @@ def test_a_chair_group_shares_its_library_with_another(suite, client):
     _part('anaCDS', 'ana')
     share = lambda name, method='POST', frm='plant', to='microbe': client.open(
         '/api/library/sharing', method=method, headers=who(name), json={'from_group': frm, 'to_group': to})
-    # Only an administrator or a lab admin of one of its labs shares a chair group's library.
+    # Only a lab admin of one of its labs shares a chair group's library.
     assert share('ana').status_code == 403
+    assert share('boss').status_code == 403           # the suite's administrator, as such
     assert share('lead2').status_code == 403          # a lab lead, not the lab's admin
     assert share('jim').status_code == 403            # a lab admin, but of the other group
     r = share('lead')
@@ -140,7 +147,7 @@ def test_a_chair_group_shares_its_library_with_another(suite, client):
 
 
 def test_sharing_needs_two_real_chair_groups(suite, client):
-    bad = lambda frm, to: client.post('/api/library/sharing', headers=who('boss'),
+    bad = lambda frm, to: client.post('/api/library/sharing', headers=who('lead'),
                                       json={'from_group': frm, 'to_group': to}).status_code
     assert bad('plant', 'plant') == 400 and bad('plant', 'nowhere') == 400
 
@@ -148,7 +155,8 @@ def test_sharing_needs_two_real_chair_groups(suite, client):
 def test_what_a_person_may_manage(suite, client):
     groups = {g['id']: g for g in client.get('/api/library/sharing', headers=who('lead')).get_json()['groups']}
     assert groups['plant']['mine'] and groups['plant']['manage'] and not groups['microbe']['manage']
-    assert all(g['manage'] for g in client.get('/api/library/sharing', headers=who('boss')).get_json()['groups'])
+    # The suite's administrator manages no chair group's sharing.
+    assert not any(g['manage'] for g in client.get('/api/library/sharing', headers=who('boss')).get_json()['groups'])
 
 
 def test_backbones_follow_the_same_rule(suite, client):
@@ -192,25 +200,26 @@ def test_the_plasmid_routes_answer_inside_the_suite(suite, client):
     assert client.get('/api/library/sharing', headers=who('ana')).status_code == 200
 
 
-def test_what_an_administrator_adds_is_seen_by_every_lab(suite, client):
-    """A part or backbone an administrator adds is public, as it is added; it can be un-marked."""
+def test_what_an_administrator_adds_is_not_made_public(suite, client):
+    """An administrator's part or backbone is an ordinary account's: not marked reference as it is added."""
     part = _part('boss promoter', 'boss', 'Gardiner Lab')
     boss = User.get_by_username('boss')
     Backbone.create(name='pBossBackbone', owner_id=boss.id, sequence=GATTACA * 3)
-    assert 'boss promoter' in _listed(client, 'tom') and 'boss promoter' in _listed(client, 'sol')
+    assert part.id not in library_access.reference_ids('part')
+    assert library_access.reference_ids('backbone') == set()
+    # The administrator is in no lab: their own records are theirs alone.
+    assert 'boss promoter' in _listed(client, 'boss')
+    assert not {'boss promoter'} & (_listed(client, 'tom') | _listed(client, 'sol') | _listed(client, 'ana'))
     backbones = lambda name: {b['name'] for b in client.get('/api/backbones', headers=who(name)).get_json()['backbones']}
-    assert 'pBossBackbone' in backbones('tom')
-    assert library_access.reference_ids('part') >= {part.id}
-    # Someone else's part is still their chair group's alone.
-    _part('anaCDS', 'ana')
-    assert 'anaCDS' not in _listed(client, 'tom')
-    # The administrator can take a part of theirs back to the chair group.
-    client.put('/api/library/reference', headers=who('boss'), json={'kind': 'part', 'id': part.id, 'reference': False})
-    assert 'boss promoter' not in _listed(client, 'tom')
+    assert 'pBossBackbone' in backbones('boss') and 'pBossBackbone' not in backbones('tom')
+    # A record whose owner is in no lab is the whole suite's to curate: any lab admin may publish it.
+    assert client.put('/api/library/reference', headers=who('jim'),
+                      json={'kind': 'part', 'id': part.id, 'reference': True}).status_code == 200
+    assert 'boss promoter' in _listed(client, 'tom')
 
 
 def test_what_a_chair_group_adds_stays_in_the_chair_group(suite, client):
-    """Only a suite administrator's records are public: a lab admin's, lead's or member's are the chair group's."""
+    """Nobody's records are public as they are added: a lab admin's, lead's or member's are the chair group's."""
     lead = User.get_by_username('lead')                 # Gardiner Lab's lab admin
     for name, who_added in (('labAdminCDS', 'lead'), ('leadCDS', 'lead2'), ('memberCDS', 'ana')):
         _part(name, who_added)
@@ -243,14 +252,16 @@ def test_the_demo_sees_only_the_demo_and_the_kits(suite, client):
     from app.models.database import get_database
     with get_database().get_connection() as c:
         library_access.mark_plant_kit(c.cursor())            # marked by 'system': a shipped kit
-    _part('boss promoter', 'boss')                           # an administrator's: public, but not the demo's
+    marked = _part('lead promoter', 'lead')                  # marked by a lab admin: public, but not the demo's
+    assert client.put('/api/library/reference', headers=who('lead'),
+                      json={'kind': 'part', 'id': marked.id, 'reference': True}).status_code == 200
     _part('anaCDS', 'ana')
     _part('tomCDS', 'tom', 'Jones Lab')
     client.post('/api/library/sharing', headers=who('lead'), json={'from_group': 'plant', 'to_group': 'microbe'})
     seen = _listed(client, 'tom')
     assert {'toolkit filler', 'kit promoter', 'tomCDS'} <= seen
-    assert not {'boss promoter', 'anaCDS'} & seen
-    assert {'boss promoter', 'anaCDS'} <= _listed(client, 'sol') | _listed(client, 'zoe')
+    assert not {'lead promoter', 'anaCDS'} & seen
+    assert 'lead promoter' in _listed(client, 'sol') and 'anaCDS' in _listed(client, 'zoe')
     # Its sharing tab shows its own chair group only; it shares with no one.
     sharing = client.get('/api/library/sharing', headers=who('jim')).get_json()
     assert [g['id'] for g in sharing['groups']] == ['microbe'] and sharing['shares'] == []
@@ -276,15 +287,15 @@ def test_what_someone_who_left_kept_to_themselves_opens_to_their_labs_leads(suit
     conn.execute("INSERT INTO archived VALUES ('ana', '2026-11-08T10:00:00Z', 'lead')")
     conn.commit()
     conn.close()
-    # Gardiner Lab's lab admin (lead) and lab lead (lead2), and an administrator: read-only, marked whose.
-    for name in ('lead', 'lead2', 'boss'):
+    # Gardiner Lab's lab admin (lead) and lab lead (lead2): read-only, marked whose.
+    for name in ('lead', 'lead2'):
         assert units(name)['anaTU']['archived_owner'] == 'ana' and saved(name)['ana saved']['archived_owner'] == 'ana'
         assert client.get(f'/api/cassettes/{unit.id}', headers=who(name)).status_code == 200
     assert client.delete(f'/api/cassettes/{unit.id}', headers=who('lead')).status_code == 403
     item = saved('lead')['ana saved']
     assert client.delete(f"/api/me/saved/{item['id']}", headers=who('lead')).status_code == 403
-    # Not a member of her lab, nor another lab's lead.
-    for name in ('zoe', 'jim'):
+    # Not a member of her lab, nor another lab's lead, nor the suite's administrator.
+    for name in ('zoe', 'jim', 'boss'):
         assert 'anaTU' not in units(name) and 'ana saved' not in saved(name)
         assert client.get(f'/api/cassettes/{unit.id}', headers=who(name)).status_code == 403
 
@@ -312,9 +323,9 @@ def test_the_demo_linkers_and_acceptors_are_shipped_kits_once(suite, client):
     assert set(linkers) <= _listed(client, 'tom')
     backbones = lambda name: {b['name'] for b in client.get('/api/backbones', headers=who(name)).get_json()['backbones']}
     assert set(acceptors) <= backbones('tom')
-    # An administrator who un-marks one is not overridden by a restart.
+    # A lab admin who un-marks one is not overridden by a restart.
     gone = linkers['DEMO end-linker A (CGCT->GTCA)']
-    library_access.set_reference('part', gone, False, 'boss')
+    library_access.set_reference('part', gone, False, 'lead')
     with get_database().get_connection() as c:
         library_access.mark_demo_kit(c.cursor())
     assert gone not in library_access.reference_ids('part')

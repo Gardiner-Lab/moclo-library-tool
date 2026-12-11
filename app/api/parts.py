@@ -826,10 +826,10 @@ def update_part(part_id: str):
                 'message': f'Part {part_id} not found'
             }), 404
         
-        # Check if user is the contributor or an admin
+        # Only the contributor edits a part here (being an administrator grants
+        # nothing; a lab admin curates their lab's on the MoClo library page)
         username = session.get('username')
-        is_admin = session.get('is_admin', False)
-        if part.contributor != username and not is_admin:
+        if part.contributor != username:
             return jsonify({
                 'error': 'Forbidden',
                 'message': 'You can only edit parts you have uploaded'

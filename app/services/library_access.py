@@ -9,21 +9,26 @@ added it (a part's contributor, a backbone's or plasmid's owner). It is seen by:
   chair group keeps its records to itself;
 * the chair groups its chair group shares its library with (`library_shares`,
   below): read-only, like the rest of the chair group. A lab admin of one of the
-  chair group's labs (or an administrator) decides that;
+  chair group's labs decides that;
 * everyone, when it is a reference record: a public kit rather than a lab's own
   work. The built-in MoClo toolkit (contributor "system", or owned by the
   "system" account) always is; others are marked in `library_reference` (the
   bundled Plant MoClo kit, when it is loaded; the demo library's generated linkers and
-  acceptors; every part and backbone an
-  administrator adds, as it is added; and whatever else an administrator marks);
-* administrators, always.
+  acceptors; and whatever a lab admin marks: see manages()).
+
+The suite's administrator manages accounts and access, and nothing more: in this
+library they are an ordinary account, seeing their own records, their labs' and
+chair groups' (in the labs they are actually a member of), and the reference ones.
+Curating the library (marking reference, the MoClo library page, sharing a chair
+group's library) is a lab admin's, for the labs they are lab admin of.
 
 The suite's teaching demo (its chair group is the suite.db setting
 'demo.chair_group') is kept to itself: its accounts see the demo's records and
-the kits MoClo ships with, never another chair group's library or what an
-administrator added. See in_demo().
+the kits MoClo ships with, never another chair group's library or what a lab
+admin marked. See in_demo().
 
-Changing a record stays with its owner (and administrators), as before.
+Changing a record stays with its owner, as before (and, on the MoClo library
+page, the lab admins of the owner's labs).
 
 Outside the suite (no SUITE_DATABASE_PATH, or a suite from before labs) there
 are no labs to go by, and everyone sees everything, as before.
@@ -151,15 +156,13 @@ def _read_suite() -> dict:
 def overseen_archived(user) -> Set[str]:
     """
     The usernames of people who have left (archived) whose own things this person may now open,
-    read-only: their transcription units and saved constructs, otherwise theirs alone. An
-    administrator: everyone archived. A lab lead or lab admin: those who were in a lab they lead.
+    read-only: their transcription units and saved constructs, otherwise theirs alone. A lab lead
+    or lab admin: those who were in a lab they lead. Being the suite's administrator adds nothing.
     """
     suite = _read_suite()
     gone = set(suite.get('archived', set()))
     if not gone:
         return set()
-    if getattr(user, 'is_admin', False):
-        return gone
     led = suite.get('leads', {}).get(getattr(user, 'username', None), set())
     return {u for u in gone if led & suite.get('labs_of', {}).get(u, set())}
 
@@ -196,17 +199,77 @@ def chair_groups() -> Dict[str, str]:
     return dict(_read_suite().get('groups', {}))
 
 
+def lab_admin_of(username: Optional[str]) -> Set[str]:
+    """The labs (names, casefolded) this person is the lab admin of."""
+    return set(_read_suite().get('lab_admins', {}).get(username or '', set()))
+
+
 def can_manage_shares(user, group_id: str) -> bool:
     """
-    Administrators, and the lab admins of a lab in the chair group, share its library with other
-    chair groups. A lab lead who is not the lab's admin does not: sharing a whole chair group's
-    library is the lab admin's call, as it is for notebooks.
+    The lab admins of a lab in the chair group share its library with other chair groups. A lab
+    lead who is not the lab's admin does not: sharing a whole chair group's library is the lab
+    admin's call, as it is for notebooks. Nor does the suite's administrator, as such.
     """
-    if getattr(user, 'is_admin', False):
-        return True
-    suite = _read_suite()
-    group_of = suite.get('group_of', {})
-    return any(group_of.get(lab) == group_id for lab in suite.get('lab_admins', {}).get(user.username, set()))
+    group_of = _read_suite().get('group_of', {})
+    return any(group_of.get(lab) == group_id for lab in lab_admin_of(getattr(user, 'username', None)))
+
+
+def curates(user) -> bool:
+    """
+    Whether this person curates the library at all (the MoClo library page, marking reference,
+    the upkeep jobs): a lab admin of any lab. Outside the suite, or in a suite without labs, there
+    are no lab admins to hand it to, and the administrator of this MoClo does it, as before.
+    """
+    if user is None:
+        return False
+    if not enabled():
+        return bool(getattr(user, 'is_admin', False))
+    return bool(lab_admin_of(getattr(user, 'username', None)))
+
+
+def manages(user, owner: Optional[str]) -> bool:
+    """
+    Whether this person curates a record owned by `owner` (a part's contributor, a backbone's or
+    plasmid's owner_id, a username or an account id): a lab admin of one of the owner's labs. A
+    record whose owner is in no lab (the 'system' kits, and on a fresh install the demo library
+    MoClo makes before there are labs) is the whole suite's, and any lab admin curates it. The
+    suite's administrator, as such, curates nothing. For many records, build one Curator.
+    """
+    return Curator(user).manages(owner)
+
+
+class Curator:
+    """manages() for one person and many records: reads the accounts and the suite once."""
+
+    def __init__(self, user):
+        self.user = user
+        self.username = getattr(user, 'username', None)
+        self.curates = curates(user)
+        self.inside = enabled()
+        self.mine = lab_admin_of(self.username) if self.curates and self.inside else set()
+        self._names: Optional[Dict[str, str]] = None
+
+    def _username(self, who: Optional[str]) -> Optional[str]:
+        if not who:
+            return None
+        if self._names is None:
+            try:
+                with _connect() as conn:
+                    self._names = dict(conn.execute('SELECT id, username FROM users').fetchall())
+            except sqlite3.Error:
+                self._names = {}
+        return self._names.get(who, who)
+
+    def manages(self, owner: Optional[str]) -> bool:
+        if not self.curates:
+            return False
+        if not self.inside:
+            return True
+        username = self._username(owner)
+        if username and username == self.username:
+            return True
+        owners_labs = labs_of(username)
+        return not owners_labs or bool(owners_labs & self.mine)
 
 
 # ---------------------------------------------------------------------------
@@ -228,9 +291,9 @@ def ensure_schema(cursor) -> None:
 
 def _mark_as_kit(cursor, kind: str, ids: Iterable[str]) -> None:
     """
-    Mark records as shipped kits: reference, marked by 'system'. A record an administrator owns is
-    already marked reference when it is made, but by that administrator (mark_if_administrators);
-    the demo sees only what 'system' marked, so that mark is made 'system's.
+    Mark records as shipped kits: reference, marked by 'system'. A record may already be marked
+    reference by a lab admin; the demo sees only what 'system' marked, so that mark is made
+    'system's.
     """
     cursor.executemany("INSERT INTO library_reference (kind, record_id, marked_by) VALUES (?, ?, 'system') "
                        "ON CONFLICT (kind, record_id) DO UPDATE SET marked_by = 'system'",
@@ -240,7 +303,7 @@ def _mark_as_kit(cursor, kind: str, ids: Iterable[str]) -> None:
 def mark_plant_kit(cursor, parts_db_path: Optional[str] = None) -> None:
     """
     Mark the bundled Plant MoClo kit's parts as reference, once: the first time
-    they are found. After that an administrator's choice stands, and a restart
+    they are found. After that a lab admin's choice stands, and a restart
     does not mark again a part they un-marked.
     """
     if cursor.execute("SELECT 1 FROM library_flags WHERE name = 'plant_kit_marked'").fetchone():
@@ -268,9 +331,9 @@ def mark_demo_kit(cursor, parts_db_path: Optional[str] = None) -> None:
     'system'), like the Plant kit parts, once: the demo's accounts see only their own chair
     group's records and the shipped kits, and these are what its Level 1 and Level 2 assemblies
     are built from. On a fresh install they are made before the demo account exists, so they
-    belong to 'admin' and would otherwise be invisible to it.
+    belong to 'admin' (an ordinary account here, in no lab) and would otherwise be invisible to it.
 
-    Marked the first time all of them are found, then left alone: an administrator's un-marking
+    Marked the first time all of them are found, then left alone: a lab admin's un-marking
     stands through restarts. Called when init_db makes them and at every start (for installs
     that already have them). `cursor` is moclo.db's (backbones and library_reference are there);
     the parts are in the separate parts database.
@@ -320,8 +383,8 @@ def in_demo(username: Optional[str]) -> bool:
     """
     In the suite's teaching demo: every lab of theirs is in the demo's chair group. They see the
     demo's records and the kits MoClo ships with, which the demo is built from, and nothing else:
-    no other chair group's library, even one shared with theirs, and no part or backbone an
-    administrator added or marked.
+    no other chair group's library, even one shared with theirs, and no part or backbone a lab
+    admin marked.
     """
     suite = _read_suite()
     demo = suite.get('demo_group')
@@ -338,27 +401,6 @@ def set_reference(kind: str, record_id: str, on: bool, by: str) -> None:
                          (kind, record_id, by))
         else:
             conn.execute('DELETE FROM library_reference WHERE kind = ? AND record_id = ?', (kind, record_id))
-
-
-def mark_if_administrators(kind: str, record_id: str, owner: Optional[str]) -> bool:
-    """
-    A part or backbone an administrator adds is public: marked reference, seen by every lab, as the
-    built-in kits are. Marked when it is added (not worked out each time), so an administrator can
-    still un-mark one, and the Sequence Editor, which reads these marks too, sees the same. Returns
-    whether it was marked. Outside the suite everyone sees everything anyway, and nothing is marked.
-    """
-    if not owner or not enabled():
-        return False
-    try:
-        with _connect() as conn:
-            row = conn.execute('SELECT username FROM users WHERE (username = ? OR id = ?) AND is_admin = 1',
-                               (owner, owner)).fetchone()
-    except sqlite3.Error:
-        return False
-    if not row or row[0] == SYSTEM:
-        return False
-    set_reference(kind, record_id, True, row[0])
-    return True
 
 
 def shares() -> List[dict]:
@@ -414,7 +456,9 @@ class Viewer:
     def __init__(self, user):
         self.user = user
         self.username = getattr(user, 'username', None)
-        self.everything = bool(getattr(user, 'is_admin', False)) or not enabled()
+        # Outside the suite there are no labs, and everyone sees everything. Inside it, being the
+        # suite's administrator adds nothing: they see what their own labs see.
+        self.everything = not enabled()
         self._reference: Dict[str, Set[str]] = {}
         self._user_names: Optional[Dict[str, str]] = None
         self.demo = False

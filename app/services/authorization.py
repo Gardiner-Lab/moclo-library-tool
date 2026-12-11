@@ -242,8 +242,9 @@ def can_access_cassette(cassette_id: str, user_id: str) -> bool:
 # are shared across the lab). Because a user can SEE any plasmid, a user can also
 # DOWNLOAD any plasmid's exports (GenBank / FASTA / image).
 #
-# Editing a plasmid's metadata is more restricted: the owner, an admin, or a user
-# the plasmid has been explicitly shared with (admins manage the share list).
+# Editing a plasmid's metadata is more restricted: the owner, or a user the
+# plasmid has been explicitly shared with (a lab admin of the owner's lab manages
+# the share list). Being the suite's administrator grants nothing here.
 # The share list is stored on the plasmid as metadata['shared_with'] — a list of
 # user IDs — so no schema change is required (FinalPlasmid.update() already
 # persists the metadata JSON).
@@ -278,13 +279,11 @@ def can_edit_plasmid(user, plasmid) -> bool:
     """
     Whether `user` may edit `plasmid`'s metadata.
 
-    Allowed for: the owner, any admin, or a user the plasmid has been shared
-    with (metadata['shared_with']).
+    Allowed for: the owner, or a user the plasmid has been shared with
+    (metadata['shared_with']). Not for an administrator as such.
     """
     if user is None or plasmid is None:
         return False
-    if getattr(user, 'is_admin', False):
-        return True
     if plasmid.owner_id == user.id:
         return True
     return str(user.id) in plasmid_shared_with(plasmid)

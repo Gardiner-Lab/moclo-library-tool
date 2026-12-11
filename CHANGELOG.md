@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The suite's administrator manages accounts, not the lab's work.** Inside the suite, being an
+  administrator no longer gives any extra rights over the library: an administrator sees their own
+  records, what is shared with them, and in each lab they are actually a member of exactly what
+  their role there allows. They can no longer open, list, search, download, edit or delete another
+  lab's parts, backbones, plasmids or constructs because they are an administrator, nor see the
+  transcription units of someone who has left a lab they are not in. Creating accounts, setting
+  passwords and making someone an administrator stay the administrator's (on the suite's
+  dashboard; outside the suite, on the Users tab of the Admin page, which lists accounts only).
+- **Curating the library is the lab admin's, for their own labs.** What only an administrator could
+  do is now a lab admin's: the *MoClo library* tab of the dashboard (listing, editing and deleting
+  parts, backbones and plasmids), marking a record as reference so that every lab sees it,
+  re-scanning backbones' overhangs, refreshing parts' features, and choosing who else may edit a
+  plasmid. A lab admin does this for the records of their own labs' members, and for records that
+  belong to no lab (such as the MoClo toolkit, or the demo library a fresh install makes), which
+  any lab admin may curate. Sharing a chair group's library with another is its lab admins' alone.
+  The tab no longer lists transcription units, which stay their owner's.
+- **What an administrator adds is no longer made public by itself.** A part or backbone an
+  administrator adds belongs to their labs, like anyone's; a lab admin can mark it as reference.
+  Records marked before stay as they are. The kits MoClo ships with, and the demo library's
+  linkers and acceptors, are still seen by every lab, as before.
+- Outside the suite, where there are no labs or lab admins, the administrator still curates the
+  library on the Admin page, as before.
+
 ## [1.26.2] - 2026-12-08
 
 ### Changed

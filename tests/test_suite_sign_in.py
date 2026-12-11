@@ -118,7 +118,8 @@ def test_embedded_pages_leave_out_moclos_navigation(suite, client):
 def test_the_manifest_lists_moclos_tabs(suite, client):
     tabs = client.get('/suite-manifest.json').get_json()['tabs']
     assert {t['id'] for t in tabs} == {'moclo-parts', 'moclo-saved', 'moclo-sharing', 'moclo-library'}
-    assert next(t for t in tabs if t['id'] == 'moclo-library')['roles'] == ['admin']
+    # Curating the library is a lab admin's, not the administrator's.
+    assert next(t for t in tabs if t['id'] == 'moclo-library')['roles'] == ['lab_admin']
 
 
 def test_accounts_cannot_be_managed_here(suite, client):
@@ -126,6 +127,7 @@ def test_accounts_cannot_be_managed_here(suite, client):
     assert client.get('/api/admin/users', headers=boss).status_code == 403
     assert client.post('/api/admin/users', headers=boss,
                        json={'username': 'x', 'password': 'password123'}).status_code == 403
+    # A suite without labs has no lab admins: the administrator curates the library, as before.
     assert client.get('/api/admin/parts', headers=boss).status_code == 200
     r = client.put('/api/me/account', headers=as_user('alice'), json={'username': 'alicia'})
     assert r.status_code == 403

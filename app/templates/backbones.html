@@ -10,11 +10,11 @@
             <p class="page-subtitle">Manage plasmid backbones for cassette assembly</p>
         </div>
         <div class="page-header-actions">
-            {# Re-reads every backbone's sequence to work out its overhangs again. It is upkeep after
-               an import or an upgrade, and it calls an admin-only endpoint, so only admins see it. #}
-            {% if session.get('is_admin') %}
+            {# Re-reads the backbones' sequences to work out their overhangs again. It is upkeep after
+               an import or an upgrade, a lab admin's, for their labs' backbones, so only they see it. #}
+            {% if curator %}
             <button id="fixBackbonesBtn" class="btn btn-secondary"
-                    title="Read every backbone's sequence again and work out its overhangs, so that which cassettes fit is up to date. Admin upkeep; nothing is deleted."
+                    title="Read your labs' backbones' sequences again and work out their overhangs, so that which cassettes fit is up to date. Lab admin upkeep; nothing is deleted."
                     onclick="fixBackbones()">
                 <img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/wrench.svg') }}" alt=""> Re-scan Overhangs
             </button>
@@ -281,7 +281,7 @@
         const btn = document.getElementById('fixBackbonesBtn');
         const originalText = btn.innerHTML;
         
-        if (!confirm('Read every backbone\'s sequence again and work out its overhangs?\n\n'
+        if (!confirm('Read the sequences of your labs\' backbones again and work out their overhangs?\n\n'
                 + 'This refreshes which cassettes each backbone accepts. Nothing is deleted, '
                 + 'and no sequence is changed.')) {
             return;

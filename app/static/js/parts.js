@@ -533,10 +533,9 @@ function renderPartDetails(part) {
         modalActionsBar(modalHeader).appendChild(notebookBtn);
     }
     
-    // Add edit button for user-uploaded parts (not system parts) or if user is admin
-    const isAdmin = document.body.dataset.isAdmin === 'true';
+    // Add edit button for user-uploaded parts (not system parts); the server lets only the contributor save
     const currentUsername = document.body.dataset.username;
-    if (isAdmin || (part.contributor && part.contributor !== 'system')) {
+    if (part.contributor && part.contributor !== 'system') {
         let editBtn = document.getElementById('editPartBtn');
         if (editBtn) {
             editBtn.remove();

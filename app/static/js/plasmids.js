@@ -463,7 +463,7 @@ function showPlasmidModal(plasmid) {
         </div>
     ` + html;
 
-    // Edit metadata — shown to the owner, an admin, or a shared user.
+    // Edit metadata — shown to the owner, or a user it is shared with.
     if (plasmid.can_edit) {
         html += `
             <div class="detail-section">
@@ -473,13 +473,13 @@ function showPlasmidModal(plasmid) {
         `;
     }
 
-    // Manage access — admins only. Lets an admin grant/revoke edit access.
-    if (plasmid.viewer_is_admin) {
+    // Manage access — a lab admin of the owner's lab grants/revokes edit access.
+    if (plasmid.can_manage_access) {
         html += `
             <div class="detail-section">
                 <h3>Manage Access</h3>
                 <div class="text-muted" style="margin-bottom:0.5rem;">
-                    Owner and admins always have access. Add users below to let
+                    The owner always has access. Add users below to let
                     them edit this plasmid's metadata.
                 </div>
                 <div class="export-buttons" style="margin-bottom:0.5rem;">
@@ -496,7 +496,7 @@ function showPlasmidModal(plasmid) {
     detailsElement.innerHTML = html;
     modal.style.display = 'block';
 
-    if (plasmid.viewer_is_admin) {
+    if (plasmid.can_manage_access) {
         loadPlasmidShares(plasmid.id);
     }
     loadPlasmidTranslation(plasmid.id);
@@ -598,7 +598,7 @@ async function savePlasmidMetadata(plasmidId) {
 }
 
 /**
- * Load and render the share list for an admin (Manage Access).
+ * Load and render the share list for a lab admin (Manage Access).
  */
 async function loadPlasmidShares(plasmidId) {
     const container = document.getElementById('plasmidShareList');
@@ -629,7 +629,7 @@ async function loadPlasmidShares(plasmidId) {
 }
 
 /**
- * Admin: grant a user edit access to a plasmid.
+ * Lab admin: grant a user edit access to a plasmid.
  */
 async function addPlasmidShare(plasmidId) {
     const input = document.getElementById('plasmidShareUsername');
@@ -653,7 +653,7 @@ async function addPlasmidShare(plasmidId) {
 }
 
 /**
- * Admin: revoke a user's edit access to a plasmid.
+ * Lab admin: revoke a user's edit access to a plasmid.
  */
 async function removePlasmidShare(plasmidId, userId) {
     try {

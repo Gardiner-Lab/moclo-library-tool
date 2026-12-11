@@ -87,6 +87,14 @@ Data (parts, cassettes, plasmids, backups) is stored in the `moclo-data` named v
 On a new installation an `admin` account is created. Set `ADMIN_PASSWORD` to choose its
 password; otherwise it is the published default `admin123`, which you must change at once.
 
+An administrator manages accounts (the Users tab of the Admin page) and nothing else. Inside the
+suite, with labs, they get no extra rights over lab data: no reading, editing or deleting anyone's
+parts, backbones or plasmids because they are an administrator. Curating the library (the MoClo
+library tab, marking reference, sharing a chair group's library, re-scanning backbones) is a lab
+admin's, for the records of their own labs, and for records that belong to no lab, such as the
+MoClo toolkit's. Outside the suite there are no labs or lab admins, and the administrator curates
+the library as before.
+
 To run it together with the Sequence Editor, one port and one set of accounts for both, use the
 [Trellis Tools](https://github.com/Gardiner-Lab/gardiner-lab-suite) instead: its
 installer takes over an existing MoClo installation with its users and data. The suite sets
@@ -97,7 +105,8 @@ With `SUITE_AUTH=proxy`, MoClo has no sign-in of its own: the suite's proxy name
 user in an `X-Suite-User` header, and MoClo's Login and Logout send people to the suite's pages
 (`SUITE_LOGIN_URL`, default `/account/login`; `SUITE_LOGOUT_URL`, default `/account/logout`).
 Its Dashboard and Admin pages become tabs of the suite's dashboard (`SUITE_DASHBOARD_URL`, default
-`/account/`), listed in `/suite-manifest.json`, and accounts are managed only there.
+`/account/`), listed in `/suite-manifest.json`, and accounts are managed only there. The Admin page
+becomes the *MoClo library* tab, offered to lab admins (role `lab_admin`).
 Only set it behind the suite's proxy: reachable directly, anyone could send that header.
 
 ### Updating

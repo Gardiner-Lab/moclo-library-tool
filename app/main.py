@@ -85,7 +85,22 @@ def create_app():
             'embed': suite_auth.embedded(),
             'dashboard_url': suite_auth.dashboard_url() if suite_auth.enabled() else '/dashboard',
             'admin_url': suite_auth.dashboard_url('moclo-library') if suite_auth.enabled() else '/admin',
+            # Who curates the library (the MoClo library page, re-scanning backbones): a lab admin,
+            # not the suite's administrator as such (library_access.curates).
+            'curator': _curator(),
         }
+
+    def _curator() -> bool:
+        from flask import session
+        from app.models.user import User
+        from app.services import library_access
+        username = session.get('username')
+        if not username:
+            return False
+        try:
+            return library_access.curates(User.get_by_username(username))
+        except Exception:  # noqa: BLE001 - a page still renders without the link
+            return False
     
 
     # Register blueprints
