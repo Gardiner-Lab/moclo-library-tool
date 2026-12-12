@@ -422,7 +422,7 @@
     <div class="modal-content">
         <div class="modal-header">
             <h2 id="modalCassetteName">Cassette Details</h2>
-            <button class="modal-close" onclick="closeCassetteDetail()">&times;</button>
+            <button class="modal-close" title="Close" aria-label="Close" onclick="closeCassetteDetail()"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/close.svg') }}" alt=""></button>
         </div>
         <div class="modal-body" id="cassetteDetailContent">
             <div class="loading-spinner">Loading details...</div>
@@ -436,7 +436,7 @@
     <div class="modal-content">
         <div class="modal-header">
             <h2 id="modalPartName">Part Details</h2>
-            <button class="modal-close" id="closePartModal">&times;</button>
+            <button class="modal-close" title="Close" aria-label="Close" id="closePartModal"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/close.svg') }}" alt=""></button>
         </div>
         <div class="modal-body">
             <div id="partDetails">

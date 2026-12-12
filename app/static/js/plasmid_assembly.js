@@ -348,14 +348,14 @@ function renderCassetteSlots() {
                             onclick="setOrientation(${i}, 'forward')"
                             ${!forwardCompatible ? 'disabled' : ''}
                             title="${forwardCompatible ? 'Forward orientation' : 'Not compatible in forward orientation'}">
-                            → Forward
+                            ${glyph('arrow-right')} Forward
                         </button>
                         <button 
                             class="orientation-btn ${orientation === 'reverse' ? 'active' : ''} ${!reverseCompatible ? 'disabled' : ''}" 
                             onclick="setOrientation(${i}, 'reverse')"
                             ${!reverseCompatible ? 'disabled' : ''}
                             title="${reverseCompatible ? 'Reverse complement orientation' : 'Not compatible in reverse orientation'}">
-                            ← Reverse
+                            ${glyph('arrow-left')} Reverse
                         </button>
                     </div>
                 </div>
@@ -451,7 +451,7 @@ function renderSimulationResult() {
     if (simulationResult.success) {
         html += `
             <div class="alert alert-success">
-                <strong>✓ Assembly Valid</strong><br>
+                <strong>${glyph('check')} Assembly Valid</strong><br>
                 Expected plasmid size: ${simulationResult.expected_length} bp<br>
                 Features: ${simulationResult.feature_count} total
             </div>
@@ -459,7 +459,7 @@ function renderSimulationResult() {
     } else {
         html += `
             <div class="compatibility-error">
-                <strong>✗ Assembly Invalid</strong><br>
+                <strong>${glyph('close')} Assembly Invalid</strong><br>
                 ${escapeHtml(simulationResult.error || 'Unknown error')}
             </div>
         `;
@@ -618,7 +618,7 @@ function showConcentrationForm(assemblyResult) {
 
     content.innerHTML = `
         <div class="alert alert-success">
-            <h3 style="margin-bottom: 0.5rem;">✓ Plasmid "${escapeHtml(plasmidName)}" Assembled Successfully!</h3>
+            <h3 style="margin-bottom: 0.5rem;">${glyph('check')} Plasmid "${escapeHtml(plasmidName)}" Assembled Successfully!</h3>
             <p style="margin: 0;">Enter your DNA concentrations below to generate the reaction mix.</p>
         </div>
 
@@ -807,7 +807,7 @@ function renderAssemblyResult(result, bbConc, partData) {
 
     content.innerHTML = `
         <div class="alert alert-success">
-            <h3 style="margin-bottom: 0.5rem;">✓ Plasmid Assembled Successfully!</h3>
+            <h3 style="margin-bottom: 0.5rem;">${glyph('check')} Plasmid Assembled Successfully!</h3>
             <p style="margin: 0;">Your plasmid "${escapeHtml(plasmidName)}" has been created.</p>
         </div>
 
@@ -914,7 +914,7 @@ function renderAssemblyResult(result, bbConc, partData) {
         </div>
 
         <div style="display: flex; gap: 0.75rem; margin-top: 1.5rem; flex-wrap: wrap; align-items: center;">
-            <button class="btn btn-success" id="saveAssemblyDashboard" style="flex: 1;">★ Save to dashboard</button>
+            <button class="btn btn-success" id="saveAssemblyDashboard" style="flex: 1;">${glyph('star')} Save to dashboard</button>
             <a href="/plasmids" class="btn btn-primary" style="flex: 1; text-align: center;">View All Plasmids</a>
             <button class="btn btn-secondary" onclick="resetAndClose()" style="flex: 1;">Create Another</button>
         </div>

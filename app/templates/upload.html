@@ -209,7 +209,7 @@
                         <p class="file-types">.gb, .gbk, .genbank or SnapGene .dna files</p>
                     </div>
                     <div class="file-selected" id="fileSelected" style="display: none;">
-                        <div class="file-icon">✓</div>
+                        <div class="file-icon"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/check.svg') }}" alt=""></div>
                         <p id="fileName"></p>
                         <button type="button" class="btn-remove-file" id="removeFileBtn">Remove</button>
                     </div>
@@ -320,7 +320,7 @@
                         <p class="file-types">.gb, .gbk, .genbank or SnapGene .dna files — select multiple</p>
                     </div>
                     <div id="bulkFileList" style="display: none;">
-                        <div class="file-icon">✓</div>
+                        <div class="file-icon"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/check.svg') }}" alt=""></div>
                         <p id="bulkFileCount"></p>
                         <button type="button" class="btn-remove-file" id="bulkClearBtn">Clear all</button>
                     </div>

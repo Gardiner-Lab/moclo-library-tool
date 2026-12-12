@@ -478,7 +478,7 @@ function renderCassetteDetail(cassette) {
                 `;
                 trans.splice_sites.forEach((site, idx) => {
                     const statusBadge = site.corrected 
-                        ? '<span class="status-corrected">✓ AGGT Found</span>' 
+                        ? `<span class="status-corrected">${glyph('check')} AGGT Found</span>` 
                         : '<span class="status-annotation">Annotation</span>';
                     const correctionNote = site.corrected && site.original_donor !== site.donor_pos
                         ? `<br><small>Corrected from ${site.original_donor} → ${site.donor_pos}, ${site.original_acceptor} → ${site.acceptor_pos}</small>`
@@ -500,7 +500,7 @@ function renderCassetteDetail(cassette) {
                                 </table>
                             </div>
                             <div class="splice-note">
-                                <small>✓ Splice sites automatically corrected to use AGGT sequence (AG at acceptor, GT at donor). 
+                                <small>${glyph('check')} Splice sites automatically corrected to use AGGT sequence (AG at acceptor, GT at donor). 
                                 Context shows sequence around each splice site.</small>
                             </div>
                         </div>

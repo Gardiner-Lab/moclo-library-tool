@@ -103,12 +103,13 @@ function setButtonLoading(button, loading) {
     if (loading) {
         button.disabled = true;
         button.classList.add('loading');
-        button.dataset.originalText = button.textContent;
+        // Its contents as they are, so a button's glyph comes back with its label.
+        button._originalContent = Array.from(button.childNodes);
     } else {
         button.disabled = false;
         button.classList.remove('loading');
-        if (button.dataset.originalText) {
-            button.textContent = button.dataset.originalText;
+        if (button._originalContent) {
+            button.replaceChildren(...button._originalContent);
         }
     }
 }
@@ -218,3 +219,30 @@ function reloadWhenShown(reload) {
         reload();
     });
 }
+
+/**
+ * One of the suite's icons (static/trellis/glyphs/NAME.svg), in place of a typed symbol: glyph('close')
+ * gives its markup, for the pages that build theirs as text; glyphEl('close') gives the element itself.
+ * The address follows main.js's own, which the page took from url_for, so it holds under a URL prefix
+ * as the templates' links do.
+ */
+const STATIC_ROOT = (() => {
+    const src = document.currentScript && document.currentScript.src;
+    const found = src && new URL(src, location.href).pathname.match(/^(.*)\/js\/main\.js$/);
+    return found ? found[1] : '/static';
+})();
+function glyphSrc(name) {
+    return `${STATIC_ROOT}/trellis/glyphs/${name}.svg`;
+}
+function glyph(name) {
+    return `<img class="tt-glyph" src="${glyphSrc(name)}" alt="">`;
+}
+function glyphEl(name) {
+    const img = document.createElement('img');
+    img.className = 'tt-glyph';
+    img.src = glyphSrc(name);
+    img.alt = '';
+    return img;
+}
+window.glyph = glyph;
+window.glyphEl = glyphEl;

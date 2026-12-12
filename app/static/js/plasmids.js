@@ -832,11 +832,11 @@ function renderMocloStrategy(plasmid) {
             <div style="margin-top:0.75rem; display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
                 <button class="btn btn-primary"
                         onclick="sendStrategyToCalculator('${plasmid.id}')">
-                    Send to reaction calculator →
+                    Send to reaction calculator ${glyph('arrow-right')}
                 </button>
                 <button class="btn btn-success"
                         onclick="savePlasmidToDashboard('${plasmid.id}')">
-                    ★ Save to dashboard
+                    ${glyph('star')} Save to dashboard
                 </button>
             </div>
         </div>

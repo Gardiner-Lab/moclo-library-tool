@@ -52,7 +52,7 @@
     <div class="modal-content">
         <div class="modal-header">
             <h2 id="modalPlasmidName">Plasmid Details</h2>
-            <button class="modal-close" onclick="closePlasmidDetail()">&times;</button>
+            <button class="modal-close" title="Close" aria-label="Close" onclick="closePlasmidDetail()"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/close.svg') }}" alt=""></button>
         </div>
         <div class="modal-body" id="plasmidDetailContent">
             <div class="loading-spinner">Loading details...</div>

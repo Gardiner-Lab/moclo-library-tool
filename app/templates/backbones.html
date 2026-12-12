@@ -105,7 +105,7 @@
     <div class="modal-content">
         <div class="modal-header">
             <h2 id="modalBackboneName">Backbone Details</h2>
-            <button class="modal-close" onclick="closeBackboneDetail()">&times;</button>
+            <button class="modal-close" title="Close" aria-label="Close" onclick="closeBackboneDetail()"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/close.svg') }}" alt=""></button>
         </div>
         <div class="modal-body" id="backboneDetailContent">
             <div class="loading-spinner">Loading details...</div>
@@ -119,7 +119,7 @@
     <div class="modal-content">
         <div class="modal-header">
             <h2>Edit Backbone Metadata</h2>
-            <button class="modal-close" onclick="closeEditBackbone()">&times;</button>
+            <button class="modal-close" title="Close" aria-label="Close" onclick="closeEditBackbone()"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/close.svg') }}" alt=""></button>
         </div>
         <div class="modal-body">
             <form id="editBackboneForm">
@@ -248,7 +248,7 @@
     <div class="modal-content">
         <div class="modal-header">
             <h2 id="modalCompatibleTitle">Compatible Cassettes</h2>
-            <button class="modal-close" onclick="closeCompatibleCassettes()">&times;</button>
+            <button class="modal-close" title="Close" aria-label="Close" onclick="closeCompatibleCassettes()"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/close.svg') }}" alt=""></button>
         </div>
         <div class="modal-body" id="compatibleCassettesContent">
             <div class="loading-spinner">Loading cassettes...</div>

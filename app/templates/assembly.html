@@ -140,6 +140,13 @@
         color: white;
     }
 
+    /* The suite's glyphs are brown and green, for light pages; on these coloured dots, and on the
+       purple Reverse badge, they are white as the letters were. */
+    .compatibility-icon .tt-glyph,
+    .type-badge.orient-reverse .tt-glyph {
+        filter: brightness(0) invert(1);
+    }
+
     /* Assembly Preview */
     .assembly-preview {
         min-height: 300px;

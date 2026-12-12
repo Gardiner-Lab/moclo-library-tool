@@ -163,7 +163,7 @@ function renderChosen(container, role, multi) {
     const items = multi ? gdSelected.other : (gdSelected[role] ? [gdSelected[role]] : []);
     chosen.innerHTML = items.map(p => `
         <span class="gd-chosen-tag">${esc(p.name)}
-            <span class="x" data-id="${esc(p.id)}">✕</span></span>
+            <span class="x" data-id="${esc(p.id)}" title="Remove">${glyph('close')}</span></span>
     `).join('');
     chosen.querySelectorAll('.x').forEach(x => {
         x.addEventListener('click', () => removePart(role, multi, x.dataset.id));
@@ -197,7 +197,7 @@ function addGuideRow() {
         <input type="text" class="form-control gd-guide-input" maxlength="20"
                placeholder="20 bp guide, e.g. GGGGCATTGGATTGGGATTA" spellcheck="false">
         <span class="valid-mark"></span>
-        <button class="btn-icon gd-remove" title="Remove">✕</button>
+        <button class="btn-icon gd-remove" title="Remove">${glyph('trash')}</button>
     `;
     list.appendChild(row);
 
@@ -231,11 +231,11 @@ function onGuideInput(input) {
                 body: JSON.stringify({ guide: input.value, guide_length: 20 })
             });
             if (res.valid) {
-                mark.textContent = '✓';
+                mark.replaceChildren(glyphEl('check'));
                 mark.className = 'valid-mark ok';
                 mark.title = 'Valid guide';
             } else {
-                mark.textContent = '✗';
+                mark.replaceChildren(glyphEl('close'));
                 mark.className = 'valid-mark bad';
                 mark.title = res.error || 'Invalid';
             }
@@ -529,7 +529,7 @@ function initBackbonePicker(container, onSelect, getSelected) {
     const renderChosenBB = () => {
         const sel = getSelected();
         chosen.innerHTML = sel
-            ? `<span class="gd-chosen-tag">${esc(sel.name)}${sel.size ? ' · ' + sel.size + ' bp' : ''} <span class="x">✕</span></span>` : '';
+            ? `<span class="gd-chosen-tag">${esc(sel.name)}${sel.size ? ' · ' + sel.size + ' bp' : ''} <span class="x" title="Remove">${glyph('close')}</span></span>` : '';
         const x = chosen.querySelector('.x');
         if (x) x.addEventListener('click', () => { onSelect(null); renderChosenBB(); });
     };
@@ -710,7 +710,7 @@ function renderConstructResult(res) {
 
     const complete = res.complete !== false && !problems.length;
     const header = complete
-        ? '<h3>✓ Construct created</h3>'
+        ? `<h3>${glyph('check')} Construct created</h3>`
         : '<h3 style="color:#b02a37;"><img class="tt-glyph" src="/static/trellis/glyphs/hazard.svg" alt=""> Construct incomplete</h3>';
     const info = res.info || (problems.length ? [] : (res.messages || []));
 
@@ -726,7 +726,7 @@ function renderConstructResult(res) {
             ${calcButtons}
         </div>
         <div style="margin-top:0.5rem; display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
-            <button class="btn btn-success" id="gdSaveDashboard">★ Save to dashboard</button>
+            <button class="btn btn-success" id="gdSaveDashboard">${glyph('star')} Save to dashboard</button>
             <span id="gdSaveMsg" class="gd-dg"></span>
             <a href="/parts" class="btn btn-secondary">Open Parts</a>
             <a href="/cassettes" class="btn btn-secondary">Open Cassettes</a>
@@ -1041,7 +1041,7 @@ function renderCreatedParts(parts) {
     const panel = document.createElement('div');
     panel.className = 'gd-panel';
     panel.innerHTML = `
-        <h3>✓ Created ${parts.length} Level 0 part(s)</h3>
+        <h3>${glyph('check')} Created ${parts.length} Level 0 part(s)</h3>
         <table class="gd-module-table">
             <thead><tr><th>Name</th><th>Vector</th><th>Pos</th><th>Module length</th><th></th></tr></thead>
             <tbody>

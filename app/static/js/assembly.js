@@ -152,7 +152,7 @@ function renderPartsList() {
         const infoMessage = document.createElement('div');
         infoMessage.className = 'parts-filter-info';
         infoMessage.innerHTML = `
-            <span class="info-icon">ℹ️</span>
+            <span class="info-icon">${glyph('tip')}</span>
             <span>Showing ${compatibleCount} compatible part${compatibleCount !== 1 ? 's' : ''} (${incompatibleCount} incompatible part${incompatibleCount !== 1 ? 's' : ''} hidden)</span>
         `;
         container.appendChild(infoMessage);
@@ -205,7 +205,9 @@ function createPartListItem(part) {
 
     const icon = document.createElement('div');
     icon.className = `compatibility-icon ${compatibility.status}`;
-    icon.textContent = compatibility.icon;
+    // A drawn glyph where there is one; the first part's plain circle stays a character.
+    if (compatibility.glyph) icon.replaceChildren(glyphEl(compatibility.glyph));
+    else icon.textContent = compatibility.icon;
 
     const text = document.createElement('span');
     text.textContent = compatibility.text;
@@ -240,13 +242,13 @@ function getPartCompatibility(part) {
     // last part's orientation too early would wrongly hide valid partners.
     const candidateChain = resolveOrientations([...selectedParts, part]);
     if (!candidateChain) {
-        return { status: 'incompatible', icon: '✗', text: 'Incompatible', disabled: true };
+        return { status: 'incompatible', glyph: 'close', text: 'Incompatible', disabled: true };
     }
     const candidateOrientation = candidateChain[candidateChain.length - 1];
     if (candidateOrientation === 'reverse') {
-        return { status: 'compatible', icon: '⇄', text: 'Compatible (reverse)', disabled: false };
+        return { status: 'compatible', glyph: 'flip', text: 'Compatible (reverse)', disabled: false };
     }
-    return { status: 'compatible', icon: '✓', text: 'Compatible', disabled: false };
+    return { status: 'compatible', glyph: 'check', text: 'Compatible', disabled: false };
 }
 
 /**
@@ -370,10 +372,10 @@ function renderAssemblyPreview() {
         const presented = presentedOverhangs(part, orientation);
         // Direction arrow showing the insert orientation in the final construct.
         const arrow = orientation === 'reverse'
-            ? '<span class="insert-arrow reverse" title="Insert cloned in reverse orientation">◀</span>'
-            : '<span class="insert-arrow forward" title="Insert cloned in forward orientation">▶</span>';
+            ? '<span class="insert-arrow reverse" title="Insert cloned in reverse orientation">' + glyph('arrow-left') + '</span>'
+            : '<span class="insert-arrow forward" title="Insert cloned in forward orientation">' + glyph('arrow-right') + '</span>';
         const orientBadge = orientation === 'reverse'
-            ? '<span class="type-badge" title="Placed in reverse orientation" style="background:#6b46c1;color:#fff;">◀ Reverse</span>'
+            ? '<span class="type-badge orient-reverse" title="Placed in reverse orientation" style="background:#6b46c1;color:#fff;">' + glyph('arrow-left') + ' Reverse</span>'
             : '';
         
         html += `
@@ -397,13 +399,13 @@ function renderAssemblyPreview() {
                 </div>
                 <div class="part-actions">
                     <button class="btn-icon" onclick="movePartUp(${index})" ${index === 0 ? 'disabled' : ''} title="Move up">
-                        ▲
+                        ${glyph('arrow-up')}
                     </button>
                     <button class="btn-icon" onclick="movePartDown(${index})" ${index === selectedParts.length - 1 ? 'disabled' : ''} title="Move down">
-                        ▼
+                        ${glyph('arrow-down')}
                     </button>
                     <button class="btn-icon" onclick="removePartFromAssembly(${index})" title="Remove">
-                        ✕
+                        ${glyph('trash')}
                     </button>
                 </div>
             </div>
@@ -436,7 +438,7 @@ function renderAssemblyPreview() {
             html += `
                 <div class="junction-indicator ${compatible ? 'compatible' : 'incompatible'}">
                     <span class="junction-text">
-                        ${compatible ? '✓ Compatible junction (' + thisPresented3 + ')' : '✗ Incompatible: ' + thisPresented3 + ' ≠ ' + nextPresented5}
+                        ${compatible ? glyph('check') + ' Compatible junction (' + thisPresented3 + ')' : glyph('close') + ' Incompatible: ' + thisPresented3 + ' ≠ ' + nextPresented5}
                     </span>
                 </div>
             `;
@@ -460,7 +462,7 @@ function renderAssemblyPreview() {
                 </div>
                 <div class="info-item">
                     <div class="info-label">Status</div>
-                    <div class="info-value" style="color: var(--success-color);">✓</div>
+                    <div class="info-value" style="color: var(--success-color);">${glyph('check')}</div>
                 </div>
             </div>
         `;

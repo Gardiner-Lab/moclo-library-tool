@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- **The suite's icons in place of typed symbols.** Buttons and marks that showed ✕, ×, +, ★, ↗,
+  ▲▼, ◀▶, ✓, ✗, ℹ and the like show Trellis Tools' drawn glyphs: closing a dialog shows the cross,
+  removing a part, guide or fragment the bin, moving a part the arrows, opening in a new tab the
+  out-of-the-page arrow, and the compatibility, junction, upload and validity marks the tick or the
+  cross. The help page shows the same icon as the button it names. On green, grey or red buttons and
+  dots the glyphs are white, as the letters were. Arrows in text, the × of formulas, overhang
+  notation and the drawn maps are unchanged.
 
 ## [1.27.0] - 2026-12-11
 ### Changed

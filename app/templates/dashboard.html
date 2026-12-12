@@ -10,6 +10,7 @@
     font-size: 0.9rem; transition: background 0.15s;
   }
   .dash-tab.active { background: var(--primary-color); color: #fff; border-color: var(--primary-color); }
+  .dash-tab.active .tt-glyph { filter: brightness(0) invert(1); } /* white on the green, as the letters are */
   .dash-section { display: none; }
   .dash-section.active { display: block; }
 
@@ -75,8 +76,8 @@
 <div class="dash-tabs"{% if embed %} style="display:none"{% endif %}>
   {% if not suite_mode %}<button class="dash-tab active" data-tab="account"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/person.svg') }}" alt=""> My Account</button>{% endif %}
   <button class="dash-tab" data-tab="parts"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/cassette.svg') }}" alt=""> My Parts</button>
-  <button class="dash-tab" data-tab="saved">⭐ Saved</button>
-  {% if suite_mode %}<button class="dash-tab" data-tab="sharing">🤝 Library sharing</button>{% endif %}
+  <button class="dash-tab" data-tab="saved"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/star.svg') }}" alt=""> Saved</button>
+  {% if suite_mode %}<button class="dash-tab" data-tab="sharing"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/people.svg') }}" alt=""> Library sharing</button>{% endif %}
 </div>
 
 <!-- ── ACCOUNT ── -->
@@ -377,7 +378,7 @@ async function loadSaved() {
     reactions.forEach((rx, idx) => {
       const b = document.createElement('button');
       b.className = 'btn-sm btn-primary';
-      b.textContent = (rx.label || ('Reaction ' + (idx + 1))) + ' →';
+      b.append(rx.label || ('Reaction ' + (idx + 1)), ' ', glyphEl('arrow-right'));
       b.title = 'Open ' + (rx.label || 'reaction') + ' in the reaction calculator';
       b.addEventListener('click', () => openSavedReaction(it, idx));
       rxWrap.appendChild(b);
@@ -399,7 +400,7 @@ async function loadSaved() {
       // A tab of its own: on the suite's dashboard this page is in a frame.
       open.target = '_blank';
       open.rel = 'noopener';
-      open.textContent = link.kind === 'cassette' ? 'Open cassette ↗' : 'Open plasmid ↗';
+      open.append(link.kind === 'cassette' ? 'Open cassette ' : 'Open plasmid ', glyphEl('external'));
       open.title = `${link.name || 'It'}: its map, parts and sequence`;
       actions.appendChild(open);
     } else if (link && link.kind === 'gone') {

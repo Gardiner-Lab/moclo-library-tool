@@ -649,7 +649,7 @@ function renderPartDetails(part) {
                 ${part.plasmid_id ? `
                 <div class="detail-item">
                     <span class="detail-label">Source Plasmid:</span>
-                    <span class="detail-value"><a href="/plasmids?view=${part.plasmid_id}" style="color: var(--primary-color); text-decoration: underline; cursor: pointer;">View Plasmid →</a></span>
+                    <span class="detail-value"><a href="/plasmids?view=${part.plasmid_id}" style="color: var(--primary-color); text-decoration: underline; cursor: pointer;">View Plasmid ${glyph('arrow-right')}</a></span>
                 </div>
                 ` : ''}
                 ${part.level ? `

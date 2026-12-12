@@ -646,37 +646,37 @@
         
         <div class="tips-grid">
             <div class="tip-card">
-                <div class="tip-icon">✓</div>
+                <div class="tip-icon"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/check.svg') }}" alt=""></div>
                 <h4>Plan Your Assembly</h4>
                 <p>Design your complete construct before starting. Map out which parts go into which Level 1 vectors and their final positions in Level 2.</p>
             </div>
 
             <div class="tip-card">
-                <div class="tip-icon">✓</div>
+                <div class="tip-icon"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/check.svg') }}" alt=""></div>
                 <h4>Check Overhangs</h4>
                 <p>Always verify that adjacent parts have compatible overhangs. Mismatched overhangs will prevent assembly.</p>
             </div>
 
             <div class="tip-card">
-                <div class="tip-icon">✓</div>
+                <div class="tip-icon"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/check.svg') }}" alt=""></div>
                 <h4>Avoid Internal Sites</h4>
                 <p>Ensure your parts don't contain internal BsaI or BpiI sites. These will interfere with assembly.</p>
             </div>
 
             <div class="tip-card">
-                <div class="tip-icon">✓</div>
+                <div class="tip-icon"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/check.svg') }}" alt=""></div>
                 <h4>Use Controls</h4>
                 <p>Include positive and negative controls in your assembly reactions to troubleshoot failed assemblies.</p>
             </div>
 
             <div class="tip-card">
-                <div class="tip-icon">✓</div>
+                <div class="tip-icon"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/check.svg') }}" alt=""></div>
                 <h4>Sequence Verification</h4>
                 <p>Always verify your final constructs with whole plasmid sequencing (Nanopore, PacBio, or Illumina) to confirm complete construct integrity and detect any unexpected mutations.</p>
             </div>
 
             <div class="tip-card">
-                <div class="tip-icon">✓</div>
+                <div class="tip-icon"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/check.svg') }}" alt=""></div>
                 <h4>Keep Records</h4>
                 <p>Document your assemblies thoroughly. This tool helps you track parts, cassettes, and final plasmids.</p>
             </div>
@@ -690,7 +690,7 @@
             <div class="tip-card">
                 <div class="tip-icon"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/pencil.svg') }}" alt=""></div>
                 <h4>Intron Annotation</h4>
-                <p>If your coding sequences contain introns, proper GenBank annotation is essential for accurate translation analysis. <a href="{{ url_for('annotation_guide') }}" style="color: var(--primary-color); text-decoration: underline;">Learn about annotation best practices →</a></p>
+                <p>If your coding sequences contain introns, proper GenBank annotation is essential for accurate translation analysis. <a href="{{ url_for('annotation_guide') }}" style="color: var(--primary-color); text-decoration: underline;">Learn about annotation best practices <img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/arrow-right.svg') }}" alt=""></a></p>
             </div>
         </div>
     </section>
@@ -797,10 +797,10 @@
                                 <option value="insert">Insert/Part</option>
                             </select>
                         </div>
-                        <button class="btn-remove-frag" onclick="removeFragment(this)" title="Remove">✕</button>
+                        <button class="btn-remove-frag" onclick="removeFragment(this)" title="Remove"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/trash.svg') }}" alt=""></button>
                     </div>
                 </div>
-                <button class="btn btn-secondary" id="addFragmentBtn" onclick="addFragment()">+ Add DNA Fragment</button>
+                <button class="btn btn-secondary" id="addFragmentBtn" onclick="addFragment()"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/add.svg') }}" alt=""> Add DNA Fragment</button>
             </div>
 
             <div class="calc-actions">
@@ -833,7 +833,7 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h2>How This Digital Assembly Tool Works</h2>
-                <span class="modal-close">&times;</span>
+                <span class="modal-close" title="Close" aria-label="Close" role="button"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/close.svg') }}" alt=""></span>
             </div>
             <div class="modal-body">
                 <h3>What You Need to Input</h3>
@@ -1687,6 +1687,8 @@
         margin-bottom: 2px;
     }
     .btn-remove-frag:hover { background: var(--tt-danger); }
+    /* On the red dot, and on the green header of the modal, the glyphs are white as the letters were. */
+    .btn-remove-frag .tt-glyph, .modal-header .modal-close .tt-glyph { filter: brightness(0) invert(1); }
     .calc-actions {
         margin: 1.5rem 0;
         text-align: center;
@@ -1979,7 +1981,7 @@
                     <option value="vector"${vectorSel}>Vector/Backbone</option>
                 </select>
             </div>
-            <button class="btn-remove-frag" onclick="removeFragment(this)" title="Remove">&times;</button>
+            <button class="btn-remove-frag" onclick="removeFragment(this)" title="Remove">${glyph('trash')}</button>
         `;
         container.appendChild(row);
     }

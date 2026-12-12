@@ -10,6 +10,7 @@
     font-size: 0.9rem; transition: background 0.15s;
   }
   .admin-tab.active { background: var(--primary-color); color: #fff; border-color: var(--primary-color); }
+  .admin-tab.active .tt-glyph { filter: brightness(0) invert(1); } /* white on the green, as the letters are */
   .admin-section { display: none; }
   .admin-section.active { display: block; }
 
@@ -23,6 +24,7 @@
   .btn-warning { background: #fd7e14; color: #fff; }
   .btn-primary { background: var(--primary-color); color: #fff; }
   .btn-success { background: #28a745; color: #fff; }
+  :is(.btn-danger, .btn-warning, .btn-success) > .tt-glyph { filter: brightness(0) invert(1); }
 
   .admin-modal-overlay {
     display: none; position: fixed; inset: 0;
@@ -97,7 +99,7 @@
 <div id="tab-users" class="admin-section{% if session.get('is_admin') and not suite_mode %} active{% endif %}">
   <div class="section-header">
     <h2>Users <span class="count-badge" id="users-count">0</span></h2>
-    <button class="btn-sm btn-success" id="btn-new-user">+ New User</button>
+    <button class="btn-sm btn-success" id="btn-new-user"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/add.svg') }}" alt=""> New User</button>
   </div>
   <table class="admin-table">
     <thead><tr><th>Username</th><th>Role</th><th>Created</th><th>Actions</th></tr></thead>
@@ -248,11 +250,11 @@ async function checkForUpdate() {
       </div>`;
 
     if (data.update_available) {
-      status.innerHTML = `<span style="color: #2563eb; font-weight: 600;">⬆️ Update available: v${data.latest_version}</span>`;
+      status.innerHTML = `<span style="color: #2563eb; font-weight: 600;">${glyph('arrow-up')} Update available: v${data.latest_version}</span>`;
     } else if (data.ahead_of_release) {
-      status.innerHTML = `<span style="color: #16a34a;">✓ Running v${data.current_version} (ahead of the latest release)</span>`;
+      status.innerHTML = `<span style="color: #16a34a;">${glyph('check')} Running v${data.current_version} (ahead of the latest release)</span>`;
     } else {
-      status.innerHTML = `<span style="color: #16a34a;">✓ Up to date (v${data.current_version})</span>`;
+      status.innerHTML = `<span style="color: #16a34a;">${glyph('check')} Up to date (v${data.current_version})</span>`;
     }
 
     instructions.style.display = 'block';
@@ -265,7 +267,7 @@ async function checkForUpdate() {
       <hr style="margin:0.75rem 0; border:none; border-top:1px solid #cbd5e1;">
       <strong>Automatic updates</strong> &mdash; enable once, then it keeps itself current (checks weekly):
       ${cmdBox(auto)}
-      ${data.release_notes ? `<p style="margin:0.5rem 0 0; font-size:0.8rem;"><a href="${data.release_notes}" target="_blank" rel="noopener">Release notes for v${data.latest_version} &rarr;</a></p>` : ''}
+      ${data.release_notes ? `<p style="margin:0.5rem 0 0; font-size:0.8rem;"><a href="${data.release_notes}" target="_blank" rel="noopener">Release notes for v${data.latest_version} ${glyph('external')}</a></p>` : ''}
     `;
   } catch (e) {
     status.innerHTML = `<span style="color: #dc2626;">Could not check: ${e.message}</span>`;

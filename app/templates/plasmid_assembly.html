@@ -183,6 +183,11 @@
         border-color: var(--primary-color);
     }
 
+    /* The arrow glyph is white on the chosen orientation's green, as its letters are. */
+    .orientation-btn.active .tt-glyph {
+        filter: brightness(0) invert(1);
+    }
+
     .orientation-btn.disabled {
         opacity: 0.5;
         cursor: not-allowed;
@@ -427,7 +432,7 @@
     <div class="modal-content">
         <div class="modal-header">
             <h2>Assembly Complete</h2>
-            <button class="modal-close" onclick="closeAssemblyResult()">&times;</button>
+            <button class="modal-close" title="Close" aria-label="Close" onclick="closeAssemblyResult()"><img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/close.svg') }}" alt=""></button>
         </div>
         <div class="modal-body" id="assemblyResultContent">
             <div class="loading-spinner">Assembling...</div>
