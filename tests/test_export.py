@@ -70,7 +70,7 @@ def sample_cassette(temp_db, sample_user):
     part1 = Part.create(
         name='Promoter',
         part_type='NonCodingPromoter',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -80,7 +80,7 @@ def sample_cassette(temp_db, sample_user):
     part2 = Part.create(
         name='CDS',
         part_type='Coding',
-        sequence='GCTTCGATCGAT',
+        sequence='GCTTCGATCGATTTAA',
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
@@ -130,7 +130,7 @@ def test_generate_fasta_sequence_wrapping(temp_db, sample_user):
     part1 = Part.create(
         name='Part1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -140,7 +140,7 @@ def test_generate_fasta_sequence_wrapping(temp_db, sample_user):
     part2 = Part.create(
         name='Part2',
         part_type='Coding',
-        sequence='GCTTCGATCGAT',
+        sequence='GCTTCGATCGATTTAA',
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
@@ -177,7 +177,7 @@ def test_generate_fasta_short_sequence(temp_db, sample_user):
     part1 = Part.create(
         name='Part1',
         part_type='Coding',
-        sequence='ATCGATCG',
+        sequence='AATGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -187,7 +187,7 @@ def test_generate_fasta_short_sequence(temp_db, sample_user):
     part2 = Part.create(
         name='Part2',
         part_type='Coding',
-        sequence='GCTTCGAT',
+        sequence='GCTTCGATTTAA',
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
@@ -217,7 +217,7 @@ def test_generate_fasta_exact_60_characters(temp_db, sample_user):
     part1 = Part.create(
         name='Part1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -227,7 +227,7 @@ def test_generate_fasta_exact_60_characters(temp_db, sample_user):
     part2 = Part.create(
         name='Part2',
         part_type='Coding',
-        sequence='GCTTCGATCGAT',
+        sequence='GCTTCGATCGATTTAA',
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
@@ -259,7 +259,7 @@ def test_generate_fasta_multiple_lines(temp_db, sample_user):
     part1 = Part.create(
         name='Part1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -269,7 +269,7 @@ def test_generate_fasta_multiple_lines(temp_db, sample_user):
     part2 = Part.create(
         name='Part2',
         part_type='Coding',
-        sequence='GCTTCGATCGAT',
+        sequence='GCTTCGATCGATTTAA',
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
@@ -304,7 +304,7 @@ def test_generate_fasta_special_characters_in_name(temp_db, sample_user):
     part1 = Part.create(
         name='Part1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -314,7 +314,7 @@ def test_generate_fasta_special_characters_in_name(temp_db, sample_user):
     part2 = Part.create(
         name='Part2',
         part_type='Coding',
-        sequence='GCTTCGATCGAT',
+        sequence='GCTTCGATCGATTTAA',
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
@@ -386,7 +386,7 @@ def test_generate_fasta_empty_name(temp_db, sample_user):
     part1 = Part.create(
         name='Part1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -396,7 +396,7 @@ def test_generate_fasta_empty_name(temp_db, sample_user):
     part2 = Part.create(
         name='Part2',
         part_type='Coding',
-        sequence='GCTTCGATCGAT',
+        sequence='GCTTCGATCGATTTAA',
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
@@ -425,7 +425,7 @@ def test_generate_fasta_long_name(temp_db, sample_user):
     part1 = Part.create(
         name='Part1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -435,7 +435,7 @@ def test_generate_fasta_long_name(temp_db, sample_user):
     part2 = Part.create(
         name='Part2',
         part_type='Coding',
-        sequence='GCTTCGATCGAT',
+        sequence='GCTTCGATCGATTTAA',
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
@@ -572,11 +572,8 @@ def test_generate_genbank_origin_section(sample_cassette):
         elif parts:
             sequence_from_genbank += ''.join(parts)
 
-    # The export wraps the assembled sequence in Type IIS (BpiI) sites so the
-    # file is a re-cloneable MoClo unit; the body must be present verbatim.
-    from app.services.export import _wrap_with_typeiis
-    wrapped, _ = _wrap_with_typeiis(sample_cassette.assembled_sequence, 'BpiI')
-    assert sequence_from_genbank == wrapped.lower()
+    # The export adds nothing: the file is the cassette's own sequence.
+    assert sequence_from_genbank == sample_cassette.assembled_sequence.lower()
     assert sequence_lower in sequence_from_genbank
 
 
@@ -594,7 +591,7 @@ def test_generate_genbank_part_annotations(temp_db, sample_user):
     part1 = Part.create(
         name='TestPromoter',
         part_type='NonCodingPromoter',
-        sequence='ATCGATCGATCG',  # 12 bases
+        sequence='AATGATCGATCGATCGGCTT',  # 12 bases
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab A',
@@ -605,7 +602,7 @@ def test_generate_genbank_part_annotations(temp_db, sample_user):
     part2 = Part.create(
         name='TestCDS',
         part_type='Coding',
-        sequence='GCTTCGATCGAT',  # 12 bases, first 4 overlap
+        sequence='GCTTCGATCGATTTAA',  # 16 bases, first 4 overlap part1's 3' end
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Lab B',
@@ -613,12 +610,12 @@ def test_generate_genbank_part_annotations(temp_db, sample_user):
         description='Test coding sequence'
     )
     
-    # Assembled sequence: part1 (12) + part2 (12-4=8) = 20 bases
+    # Assembled sequence: part1 (16) + part2 without the shared scar (16-4=12)
     cassette = Cassette.create(
         name='Test Assembly',
         owner_id=sample_user.id,
         part_ids=[part1.id, part2.id],
-        assembled_sequence='ATCGATCGATCGCGATCGAT'  # 20 bases
+        assembled_sequence=part1.sequence + part2.sequence[4:]  # 28 bases
     )
     
     genbank = generate_genbank(cassette)
@@ -631,9 +628,10 @@ def test_generate_genbank_part_annotations(temp_db, sample_user):
     assert 'NonCodingPromoter' in genbank
     assert 'Coding' in genbank
 
-    # Positions are offset by the 5' BpiI wrapper (8 nt): part1 9..20, part2 21..28
-    assert '9..20' in genbank
-    assert '21..28' in genbank
+    # Nothing is prepended, so part1 (20 bases) runs 1..20 and part2 (16 less
+    # its shared 4 bp scar) 21..32.
+    assert '1..20' in genbank
+    assert '21..32' in genbank
 
 
 def test_generate_genbank_part_metadata(temp_db, sample_user):
@@ -641,7 +639,7 @@ def test_generate_genbank_part_metadata(temp_db, sample_user):
     part1 = Part.create(
         name='Part1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Smith Lab',
@@ -651,7 +649,7 @@ def test_generate_genbank_part_metadata(temp_db, sample_user):
     part2 = Part.create(
         name='Part2',
         part_type='NonCodingTerminator',
-        sequence='GCTTCGATCGAT',
+        sequence='GCTTCGATCGATTTAA',
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Jones Lab',
@@ -680,7 +678,7 @@ def test_generate_genbank_part_descriptions(temp_db, sample_user):
     part1 = Part.create(
         name='Part1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -691,7 +689,7 @@ def test_generate_genbank_part_descriptions(temp_db, sample_user):
     part2 = Part.create(
         name='Part2',
         part_type='Coding',
-        sequence='GCTTCGATCGAT',
+        sequence='GCTTCGATCGATTTAA',
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
@@ -723,7 +721,7 @@ def test_generate_genbank_sequence_formatting(temp_db, sample_user):
     part1 = Part.create(
         name='Part1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -733,7 +731,7 @@ def test_generate_genbank_sequence_formatting(temp_db, sample_user):
     part2 = Part.create(
         name='Part2',
         part_type='Coding',
-        sequence='GCTTCGATCGAT',
+        sequence='GCTTCGATCGATTTAA',
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
@@ -769,7 +767,7 @@ def test_generate_genbank_long_cassette_name(temp_db, sample_user):
     part1 = Part.create(
         name='Part1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -779,7 +777,7 @@ def test_generate_genbank_long_cassette_name(temp_db, sample_user):
     part2 = Part.create(
         name='Part2',
         part_type='Coding',
-        sequence='GCTTCGATCGAT',
+        sequence='GCTTCGATCGATTTAA',
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
@@ -812,7 +810,7 @@ def test_generate_genbank_spaces_in_name(temp_db, sample_user):
     part1 = Part.create(
         name='Part1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -822,7 +820,7 @@ def test_generate_genbank_spaces_in_name(temp_db, sample_user):
     part2 = Part.create(
         name='Part2',
         part_type='Coding',
-        sequence='GCTTCGATCGAT',
+        sequence='GCTTCGATCGATTTAA',
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
@@ -850,7 +848,7 @@ def test_generate_genbank_multiple_parts(temp_db, sample_user):
     part1 = Part.create(
         name='Promoter',
         part_type='NonCodingPromoter',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -860,7 +858,7 @@ def test_generate_genbank_multiple_parts(temp_db, sample_user):
     part2 = Part.create(
         name='CDS',
         part_type='Coding',
-        sequence='GCTTAAAAAAAAAA',
+        sequence='GCTTAAAAAAAAAATTGG',
         overhang_5prime='GCTT',
         overhang_3prime='TTGG',
         lab_source='Test Lab',
@@ -870,7 +868,7 @@ def test_generate_genbank_multiple_parts(temp_db, sample_user):
     part3 = Part.create(
         name='Terminator',
         part_type='NonCodingTerminator',
-        sequence='TTGGCCCCCCCC',
+        sequence='TTGGCCCCCCCCAAAA',
         overhang_5prime='TTGG',
         overhang_3prime='AAAA',
         lab_source='Test Lab',
@@ -893,7 +891,8 @@ def test_generate_genbank_multiple_parts(temp_db, sample_user):
     assert 'Terminator' in genbank
 
     # 3 part features + 1 top-level cassette feature + 2 Type IIS site features
-    assert genbank.count('misc_feature') == 6
+    # 4 part annotations; the two invented Type IIS site features are gone.
+    assert genbank.count('misc_feature') == 4
 
 
 def test_generate_genbank_sequence_lowercase(sample_cassette):
@@ -951,10 +950,11 @@ def test_generate_genbank_preserves_sequence_integrity(sample_cassette):
         if parts and parts[0].isdigit():
             sequence_from_genbank += ''.join(parts[1:])
 
-    # The assembled sequence must survive verbatim inside the BpiI-wrapped export.
-    assert sample_cassette.assembled_sequence.upper() in sequence_from_genbank.upper()
-    assert sequence_from_genbank.upper().startswith('GAAGAC')
-    assert sequence_from_genbank.upper().endswith('GTCTTC')
+    # The export is the assembled sequence and nothing else - in particular it
+    # no longer opens and closes on BpiI sites that exist nowhere.
+    assert sequence_from_genbank.upper() == sample_cassette.assembled_sequence.upper()
+    assert not sequence_from_genbank.upper().startswith('GAAGAC')
+    assert not sequence_from_genbank.upper().endswith('GTCTTC')
 
 
 def test_generate_genbank_feature_positions_correct(temp_db, sample_user):
@@ -963,7 +963,7 @@ def test_generate_genbank_feature_positions_correct(temp_db, sample_user):
     part1 = Part.create(
         name='Part1',
         part_type='Coding',
-        sequence='AATGATCGATCG',  # 12 bases
+        sequence='AATGATCGATCGGCTT',  # 16 bases
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -973,26 +973,26 @@ def test_generate_genbank_feature_positions_correct(temp_db, sample_user):
     part2 = Part.create(
         name='Part2',
         part_type='Coding',
-        sequence='GCTTAAAAAAAA',  # 12 bases
+        sequence='GCTTAAAAAAAATTAA',  # 16 bases
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
         contributor=sample_user.username
     )
     
-    # Assembled: part1 full (12) + part2 minus overhang (12-4=8) = 20 bases
+    # Assembled: part1 full (16) + part2 minus the shared overhang (16-4=12)
     cassette = Cassette.create(
         name='Position Test',
         owner_id=sample_user.id,
         part_ids=[part1.id, part2.id],
-        assembled_sequence='AATGATCGATCGAAAAAAAA'  # 20 bases
+        assembled_sequence=part1.sequence + part2.sequence[4:]  # 28 bases
     )
     
     genbank = generate_genbank(cassette)
 
-    # Positions are offset by the 8 nt 5' BpiI wrapper.
-    assert '9..20' in genbank   # Part1
-    assert '21..28' in genbank  # Part2
+    # No wrapper, so the first part starts at base 1.
+    assert '1..16' in genbank   # Part1
+    assert '17..28' in genbank  # Part2
 
 
 def test_generate_genbank_all_part_types(temp_db, sample_user):
@@ -1009,7 +1009,7 @@ def test_generate_genbank_all_part_types(temp_db, sample_user):
         part = Part.create(
             name=name,
             part_type=part_type,
-            sequence='ATCGATCGATCG',
+            sequence='AATGATCGATCGATCGGCTT',
             overhang_5prime='AATG',
             overhang_3prime='GCTT',
             lab_source='Test Lab',
@@ -1019,7 +1019,7 @@ def test_generate_genbank_all_part_types(temp_db, sample_user):
         part2 = Part.create(
             name='Part2',
             part_type='Coding',
-            sequence='GCTTCGATCGAT',
+            sequence='GCTTCGATCGATTTAA',
             overhang_5prime='GCTT',
             overhang_3prime='TTAA',
             lab_source='Test Lab',
@@ -1123,7 +1123,7 @@ def test_generate_part_image_basic(temp_db, sample_user):
     part = Part.create(
         name='TestPart',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -1148,7 +1148,7 @@ def test_generate_part_image_with_width(temp_db, sample_user):
     part = Part.create(
         name='TestPart',
         part_type='NonCodingPromoter',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -1179,7 +1179,7 @@ def test_generate_part_image_all_types(temp_db, sample_user):
         part = Part.create(
             name=f'{part_type}_Part',
             part_type=part_type,
-            sequence='ATCGATCGATCG',
+            sequence='AATGATCGATCGATCGGCTT',
             overhang_5prime='AATG',
             overhang_3prime='GCTT',
             lab_source='Test Lab',
@@ -1202,7 +1202,7 @@ def test_export_part_image_by_id(temp_db, sample_user):
     part = Part.create(
         name='TestPart',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -1256,7 +1256,7 @@ def test_generate_cassette_image_multiple_parts(temp_db, sample_user):
     part1 = Part.create(
         name='Promoter',
         part_type='NonCodingPromoter',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -1266,7 +1266,7 @@ def test_generate_cassette_image_multiple_parts(temp_db, sample_user):
     part2 = Part.create(
         name='CDS1',
         part_type='Coding',
-        sequence='GCTTAAAAAAAAAA',
+        sequence='GCTTAAAAAAAAAATTGG',
         overhang_5prime='GCTT',
         overhang_3prime='TTGG',
         lab_source='Test Lab',
@@ -1276,7 +1276,7 @@ def test_generate_cassette_image_multiple_parts(temp_db, sample_user):
     part3 = Part.create(
         name='CDS2',
         part_type='Coding',
-        sequence='TTGGCCCCCCCC',
+        sequence='TTGGCCCCCCCCGGAA',
         overhang_5prime='TTGG',
         overhang_3prime='GGAA',
         lab_source='Test Lab',
@@ -1286,7 +1286,7 @@ def test_generate_cassette_image_multiple_parts(temp_db, sample_user):
     part4 = Part.create(
         name='Terminator',
         part_type='NonCodingTerminator',
-        sequence='GGAATTTTTTTT',
+        sequence='GGAATTTTTTTTAAAA',
         overhang_5prime='GGAA',
         overhang_3prime='AAAA',
         lab_source='Test Lab',
@@ -1359,7 +1359,7 @@ def test_cassette_image_includes_all_parts(temp_db, sample_user):
     part1 = Part.create(
         name='P1',
         part_type='NonCodingPromoter',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -1369,7 +1369,7 @@ def test_cassette_image_includes_all_parts(temp_db, sample_user):
     part2 = Part.create(
         name='P2',
         part_type='Coding',
-        sequence='GCTTCGATCGAT',
+        sequence='GCTTCGATCGATTTAA',
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
@@ -1379,7 +1379,7 @@ def test_cassette_image_includes_all_parts(temp_db, sample_user):
     part3 = Part.create(
         name='P3',
         part_type='NonCodingTerminator',
-        sequence='TTAAAAAAAAAT',
+        sequence='TTAAAAAAAAATGGGG',
         overhang_5prime='TTAA',
         overhang_3prime='GGGG',
         lab_source='Test Lab',
@@ -1409,7 +1409,7 @@ def test_image_export_preserves_part_boundaries(temp_db, sample_user):
     part1 = Part.create(
         name='Part1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -1419,7 +1419,7 @@ def test_image_export_preserves_part_boundaries(temp_db, sample_user):
     part2 = Part.create(
         name='Part2',
         part_type='NonCodingPromoter',
-        sequence='GCTTCGATCGAT',
+        sequence='GCTTCGATCGATTTAA',
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
@@ -1450,7 +1450,7 @@ def test_image_export_different_widths(temp_db, sample_user):
     part = Part.create(
         name='TestPart',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -1474,7 +1474,7 @@ def test_cassette_image_with_incompatible_parts(temp_db, sample_user):
     part1 = Part.create(
         name='Part1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -1484,7 +1484,7 @@ def test_cassette_image_with_incompatible_parts(temp_db, sample_user):
     part2 = Part.create(
         name='Part2',
         part_type='Coding',
-        sequence='AAAACGATCGAT',  # 5' overhang is AAAA, not GCTT
+        sequence='AAAACGATCGATTTAA',  # 5' overhang is AAAA, not GCTT
         overhang_5prime='AAAA',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
@@ -1514,7 +1514,7 @@ def test_part_image_with_long_name(temp_db, sample_user):
     part = Part.create(
         name=long_name,
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -1534,7 +1534,7 @@ def test_cassette_image_with_long_part_names(temp_db, sample_user):
     part1 = Part.create(
         name='VeryLongPartNameThatExceedsNormalLength',
         part_type='NonCodingPromoter',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -1544,7 +1544,7 @@ def test_cassette_image_with_long_part_names(temp_db, sample_user):
     part2 = Part.create(
         name='AnotherVeryLongPartNameForTesting',
         part_type='Coding',
-        sequence='GCTTCGATCGAT',
+        sequence='GCTTCGATCGATTTAA',
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
@@ -1623,3 +1623,107 @@ def test_a_cassette_exports_as_snapgene(sample_cassette):
     exported = SeqIO.read(StringIO(genbank), 'genbank')
     assert str(record.seq).upper() == str(exported.seq).upper()
     assert len(record.features) == len(exported.features)
+
+
+# ---------------------------------------------------------------------------
+# A downloaded record is its own sequence, and says both of its sizes.
+#
+# The export used to add synthetic Type IIS sites - 7 bp each side for BsaI,
+# 8 for BpiI - so a 142 bp Level 0 guide module downloaded as a 156 bp file and
+# the LOCUS length never matched the size the library reported. The sites
+# existed nowhere; they were invented at download time.
+# ---------------------------------------------------------------------------
+
+def _locus_and_bases(gb):
+    import re
+    locus = re.search(r'LOCUS\s+\S+\s+(\d+) bp', gb)
+    bases = re.sub(r'[^acgtnACGTN]', '', gb.split('ORIGIN', 1)[1]) if 'ORIGIN' in gb else ''
+    return (int(locus.group(1)) if locus else None), bases
+
+
+def test_a_part_downloads_as_exactly_itself(temp_db, sample_user):
+    from app.models.part import Part
+    from app.services.export import generate_part_genbank
+
+    body = 'GGAG' + 'ATGCATGCAT' * 12 + 'CGCT'
+    part = Part.create(name='exact', part_type='NonCodingOther', sequence=body,
+                       overhang_5prime='GGAG', overhang_3prime='CGCT',
+                       lab_source='lab', contributor=sample_user.username, level='0')
+
+    locus, bases = _locus_and_bases(generate_part_genbank(part))
+    assert locus == len(body), 'LOCUS is the part, with nothing added'
+    assert bases.upper() == body.upper(), 'the sequence is the stored sequence'
+
+
+def test_no_restriction_site_is_invented_at_download(temp_db, sample_user):
+    """The old wrapper wrote GGTCTC/GAAGAC into a file whose part has neither."""
+    from app.models.part import Part
+    from app.services.export import generate_part_genbank
+
+    body = 'GGAG' + 'ATGCATGCAT' * 12 + 'CGCT'
+    for level in ('0', '1', '2', None):
+        part = Part.create(name=f'nosites-{level}', part_type='NonCodingOther',
+                           sequence=body, overhang_5prime='GGAG', overhang_3prime='CGCT',
+                           lab_source='lab', contributor=sample_user.username, level=level)
+        _, bases = _locus_and_bases(generate_part_genbank(part))
+        up = bases.upper()
+        assert len(up) == len(body), f'level {level!r} changed the length'
+        for site in ('GGTCTC', 'GAGACC', 'GAAGAC', 'GTCTTC'):
+            assert site not in up, f'level {level!r} invented a {site} site'
+
+
+def test_a_part_file_carries_both_of_its_sizes(temp_db, sample_user):
+    """
+    The two numbers are very different - a 142 bp guide module lives in a
+    1,978 bp plasmid - so the file names both rather than leaving a reader to
+    guess which one it is holding.
+    """
+    from app.models.part import Part
+    from app.services.export import generate_part_genbank
+
+    body = 'GGAG' + 'ATGCATGCAT' * 12 + 'CGCT'
+    part = Part.create(name='twosizes', part_type='NonCodingOther', sequence=body,
+                       overhang_5prime='GGAG', overhang_3prime='CGCT',
+                       lab_source='lab', contributor=sample_user.username,
+                       level='0', size=1978)
+
+    gb = generate_part_genbank(part)
+    assert f'/part_size="{len(body)}"' in gb
+    assert '/plasmid_size="1978"' in gb
+    assert 'what you pipette' in gb
+
+
+def test_a_part_with_no_separate_plasmid_size_says_only_the_one(temp_db, sample_user):
+    """Repeating the same number under two names is its own kind of confusing."""
+    from app.models.part import Part
+    from app.services.export import generate_part_genbank
+
+    body = 'GGAG' + 'ATGCATGCAT' * 12 + 'CGCT'
+    part = Part.create(name='onesize', part_type='NonCodingOther', sequence=body,
+                       overhang_5prime='GGAG', overhang_3prime='CGCT',
+                       lab_source='lab', contributor=sample_user.username,
+                       level='0', size=len(body))
+
+    gb = generate_part_genbank(part)
+    assert f'/part_size="{len(body)}"' in gb
+    assert '/plasmid_size=' not in gb
+
+
+def test_a_downloaded_part_can_be_read_back(temp_db, sample_user):
+    """
+    Dropping the sites is only safe because the parser falls back to the
+    overhang qualifiers the file still carries.
+    """
+    from app.models.part import Part
+    from app.services.export import generate_part_genbank
+    from app.services.part_genbank_parser_v2 import parse_part_genbank
+
+    body = 'GGAG' + 'ATGCATGCAT' * 12 + 'CGCT'
+    part = Part.create(name='roundtrip', part_type='NonCodingOther', sequence=body,
+                       overhang_5prime='GGAG', overhang_3prime='CGCT',
+                       lab_source='lab', contributor=sample_user.username, level='0')
+
+    read_back = parse_part_genbank(generate_part_genbank(part))
+    assert read_back['sequence'].upper() == body.upper()
+    assert read_back['overhang_5prime'] == 'GGAG'
+    assert read_back['overhang_3prime'] == 'CGCT'

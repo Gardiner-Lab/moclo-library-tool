@@ -10,6 +10,7 @@ genome-editing MoClo toolkit.
 from flask import Blueprint, request, jsonify
 
 from app.services.authorization import require_auth
+from app.services import library_access
 from app.services.crispr_design import (
     design_trna_sgrna_strategy,
     design_oligos,
@@ -156,10 +157,17 @@ def create_parts(user):
             ]
         }
 
-    The array position of each guide is its index in the list (1-based). The
-    stored Part sequence is the FULL assembled Level 0 module (real toolkit
-    vector with the guide spliced in), with the MoClo cloning strategy and oligo
-    annealing protocol saved in the part's comments.
+    The array position of each guide is its index in the list (1-based).
+
+    The stored Part sequence is the fragment BsaI RELEASES from the assembled
+    Level 0 module — the tRNA-sgRNA body flanked by the array's 4 bp fusion
+    overhangs for that position — not the whole module plasmid. (It was the
+    whole plasmid before MoClo 1.25.1, which also had the module declare the
+    guide OLIGO's overhangs, TGCA/AAAC, instead of the array's fusion sites.)
+    The part's `size` column deliberately remains the SOURCE plasmid's length,
+    because that is the DNA pipetted into the reaction, and `plasmid_id` names
+    that vector. The MoClo cloning strategy and oligo annealing protocol are
+    saved in the part's comments.
 
     Response (201): { "parts": [ {part summary}, ... ], "message": "..." }
     """
@@ -354,6 +362,7 @@ def search_l1_parts(user):
         include_all = request.args.get('include_all_levels') == '1'
 
         parts = Part.search(search) if search else Part.get_all()
+        parts = library_access.Viewer(user).parts(parts)
 
         results = []
         for p in parts:
@@ -383,7 +392,7 @@ def search_backbones(user):
     try:
         from app.models.backbone import Backbone
         search = (request.args.get('search') or '').strip().lower()
-        backbones = Backbone.get_all()
+        backbones = library_access.Viewer(user).backbones(Backbone.get_all())
         results = []
         for b in backbones:
             if search and search not in (b.name or '').lower():
@@ -517,6 +526,16 @@ def create_construct(user):
             return jsonify({'error': 'Both a Cas Level 1 part and a resistance Level 1 part are required.'}), 400
 
         other_part_ids = data.get('other_part_ids') or []
+        # Check the chosen parts and backbone up front, before anything is created.
+        viewer = library_access.Viewer(user)
+        chosen = [Part.get_by_id(pid) for pid in [cas_part_id, resistance_part_id] + list(other_part_ids)]
+        if any(p is not None and not viewer.sees_part(p) for p in chosen):
+            return library_access.refused()
+        if data.get('create_plasmid') and data.get('l2_backbone_id'):
+            from app.models.backbone import Backbone as _Backbone
+            chosen_backbone = _Backbone.get_by_id(data.get('l2_backbone_id'))
+            if chosen_backbone is not None and not viewer.sees_backbone(chosen_backbone):
+                return library_access.refused()
         contributor = user.username if hasattr(user, 'username') else 'unknown'
         names = data.get('names') or {}
         base_name = (data.get('construct_name') or '').strip() or f"CRISPR_{l1_acceptor}_{len(guides)}g"
@@ -528,6 +547,7 @@ def create_construct(user):
         from app.models.backbone import Backbone
         from app.services.plasmid_assembly import (
             assemble_level1_guide_plasmid, assemble_plasmid, AssemblyError as PAErr,
+            l1_unit_name, released_level1_insert,
         )
         from app.services.crispr_design import (
             L2_POSITION_OVERHANGS, build_level0_part_payload, plan_level2_components,
@@ -575,6 +595,8 @@ def create_construct(user):
                     level=payload['level'], unit=payload['unit'],
                     comments=payload['comments'], plasmid_id=payload.get('plasmid_id'),
                     features=payload.get('features'),
+                    # The whole module plasmid you pipette, for the reaction calculator.
+                    size=payload.get('size'),
                 )
                 result['level0_parts'].append({
                     'id': p0.id, 'name': p0.name, 'vector': payload['vector'],
@@ -603,11 +625,11 @@ def create_construct(user):
             # overhangs (GGAG..CGCT); the released Level 1 insert swaps those for
             # the position's Level 2 overhangs: o5 + array_body[4:-4] + o3.
             _o5, _o3 = L2_POSITION_OVERHANGS[position]
-            _arr = (l1['sequence'] or '').upper()
-            _inner = _arr[4:-4] if len(_arr) > 8 else _arr
-            _l1_insert = f"{_o5}{_inner}{_o3}"
+            _l1_insert = released_level1_insert(l1['sequence'], _o5, _o3)
             guide_unit = Part.create(
-                name=gp_name, part_type='Coding', sequence=_l1_insert,
+                # Guide RNA, not protein: NonCodingOther, like its own Level 0
+                # modules and like the unit the backbone branch builds.
+                name=gp_name, part_type='NonCodingOther', sequence=_l1_insert,
                 overhang_5prime=_o5, overhang_3prime=_o3,
                 lab_source=lab_source, contributor=contributor,
                 description=f"Level 1 tRNA-sgRNA guide cassette ({len(guides)} guides; acceptor {l1_acceptor})",
@@ -621,18 +643,18 @@ def create_construct(user):
             }
         else:
             o5, o3 = L2_POSITION_OVERHANGS[position]
-            # assemble_level1_guide_plasmid creates a Level 1 unit PART named
-            # "<l1_plasmid_name>_L1"; pick an l1_plasmid_name whose _L1 derived
-            # part name is unique, and reserve both.
+            # assemble_level1_guide_plasmid derives the Level 1 unit PART's name
+            # from the plasmid's with l1_unit_name(); pick an l1_plasmid_name
+            # whose derived part name is also unique, and reserve both.
             _base_l1 = (names.get('l1_plasmid') or f"{base_name}_L1").strip() or f"{base_name}_L1"
             l1_plasmid_name = _base_l1
             _n = 2
-            while (f"{l1_plasmid_name}_L1".strip().lower() in taken
+            while (l1_unit_name(l1_plasmid_name).lower() in taken
                    or l1_plasmid_name.strip().lower() in taken):
                 l1_plasmid_name = f"{_base_l1}_{_n}"
                 _n += 1
             taken.add(l1_plasmid_name.strip().lower())
-            taken.add(f"{l1_plasmid_name}_L1".strip().lower())
+            taken.add(l1_unit_name(l1_plasmid_name).lower())
             try:
                 l1_plasmid = assemble_level1_guide_plasmid(
                     backbone=l1_backbone, array_sequence=l1['sequence'],
@@ -640,6 +662,9 @@ def create_construct(user):
                     l2_overhang_5prime=o5, l2_overhang_3prime=o3,
                     sub_parts=l1.get('sub_parts'), guide_cassette_name=l1_plasmid_name,
                     array_features=l1.get('features'),
+                    # So the guide array is written down as a real Cassette
+                    # rather than referenced by an id pointing at nothing.
+                    level0_part_ids=[p['id'] for p in result['level0_parts']],
                 )
                 created_part_id = (l1_plasmid.metadata or {}).get('created_part_id')
                 l1_unit_part = Part.get_by_id(created_part_id) if created_part_id else None

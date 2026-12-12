@@ -7,6 +7,549 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.27.0] - 2026-12-11
+### Changed
+- **The suite's administrator manages accounts, not the lab's work.** Inside the suite, being an
+  administrator no longer gives any extra rights over the library: an administrator sees their own
+  records, what is shared with them, and in each lab they are actually a member of exactly what
+  their role there allows. They can no longer open, list, search, download, edit or delete another
+  lab's parts, backbones, plasmids or constructs because they are an administrator, nor see the
+  transcription units of someone who has left a lab they are not in. Creating accounts, setting
+  passwords and making someone an administrator stay the administrator's (on the suite's
+  dashboard; outside the suite, on the Users tab of the Admin page, which lists accounts only).
+- **Curating the library is the lab admin's, for their own labs.** What only an administrator could
+  do is now a lab admin's: the *MoClo library* tab of the dashboard (listing, editing and deleting
+  parts, backbones and plasmids), marking a record as reference so that every lab sees it,
+  re-scanning backbones' overhangs, refreshing parts' features, and choosing who else may edit a
+  plasmid. A lab admin does this for the records of their own labs' members, and for records that
+  belong to no lab (such as the MoClo toolkit, or the demo library a fresh install makes), which
+  any lab admin may curate. Sharing a chair group's library with another is its lab admins' alone.
+  The tab no longer lists transcription units, which stay their owner's.
+- **What an administrator adds is no longer made public by itself.** A part or backbone an
+  administrator adds belongs to their labs, like anyone's; a lab admin can mark it as reference.
+  Records marked before stay as they are. The kits MoClo ships with, and the demo library's
+  linkers and acceptors, are still seen by every lab, as before.
+- Outside the suite, where there are no labs or lab admins, the administrator still curates the
+  library on the Admin page, as before.
+
+## [1.26.2] - 2026-12-08
+
+### Changed
+- **No Refresh button on Assembled Plasmids, Backbones or My Cassettes.** The lists keep themselves
+  current instead: they reload, without a spinner, when the tab is shown again (someone else may have
+  added or removed something meanwhile), and the search typed is kept. Refresh used to clear the search
+  while leaving its words in the box, so the box and the list disagreed.
+
+### Fixed
+- **A plasmid renamed in its detail window kept its old name on its card** until the page was reloaded.
+  Saving now updates the list behind the window too.
+- **After a backbone was edited, the next upload was sent twice.** Saving an edit, or re-scanning the
+  overhangs, set the whole page up again and added its listeners a second time; it now only reloads
+  the list.
+
+## [1.26.1] - 2026-12-04
+
+### Fixed
+- **The pre-mRNA screens fired on every ordinary construct.** Found by running them over the
+  whole real library after 1.26.0 shipped, and by looking at the pages. Neither defect produced
+  wrong output; both made the feature useless, which is worse, because a screen that warns about
+  everything gets ignored.
+
+  - **The leader was the whole promoter part.** 517 bp of the demo 35S, where a plant 5'UTR is
+    50-150, so every working construct reported 6 to 13 "upstream ATGs" — all of them in promoter
+    DNA upstream of the transcription start, which is never in the message. The leader is now
+    capped at 200 bp, generous for a plant and far short of a promoter part, and the result says
+    when the cap was applied. The demo transcription units now report 2.
+
+  - **Every donor was paired with every acceptor in range.** 21 donors became 121 "pairs" on a
+    Level 2 cassette, 5.8 apiece. A donor has one intron, not six. Each donor now keeps the
+    acceptor giving the shortest intron, the one most likely to be used, with
+    `other_acceptors_in_range` so the rest are not hidden, and the report is capped at ten with
+    "Showing the 10 strongest of 20 candidate pairs". That cassette now reports 10.
+
+- **The screen said there was no promoter when one was on the same page.** Only visible by
+  looking at a cassette: the caveat read "no transcription start site and no non-coding part
+  before the CDS" on a unit with a 35S promoter in it. Adjacent MoClo parts SHARE their 4 bp
+  scar, so a promoter handing over an `AATG` overhang ends four bases PAST the ATG it hands
+  over — the demo 35S runs 0-520 with the start codon at 517. Asking which part ends before the
+  CDS therefore found no promoter at all. It now asks which part the CDS starts in, and the
+  caveat names the part and its length.
+
+- **A part's plasmid size named a record id instead of a plasmid.** The detail panel read "the
+  plasmid you pipette — b4652738-3e3a-4637-9457-924038b21830". `plasmid_id` holds two different
+  kinds of thing: a readable vector name for an uploaded part, and a FinalPlasmid's uuid for one
+  this app assembled. The uuid is now resolved to that plasmid's name, a readable id is shown as
+  it is, and an id that names nothing to a reader is not shown at all.
+
+
+## [1.26.0] - 2026-12-04
+
+### Added
+- **The assembled transcription unit is screened for what the ribosome will actually meet.**
+  Three checks run on every assembly and report through the `warnings` list the cassette and
+  plasmid views already render. All three belong to assembly rather than to any part, because a
+  4 bp fusion scar can CREATE each of these hazards: a codon or a splice site spanning a join
+  exists in neither part alone and appears for the first time in the assembled sequence.
+
+  - **Upstream ATGs.** Every ATG a scanning ribosome meets before the intended start codon,
+    separated into four cases that need different answers: created by a fusion scar; opening a
+    short reading frame that closes before the CDS; reading through out of frame; and in frame,
+    which extends the protein's N terminus rather than competing with it. ATGs that are in the
+    DNA but spliced out of the mature message are subtracted and reported apart — a screen that
+    reports those as hazards cries wolf on a construct that is fine.
+
+  - **Cryptic splice pairs.** Donor/acceptor pairs that could excise part of the coding sequence
+    from the mature mRNA. The ones that matter remove a multiple of three: the protein stays in
+    frame, runs near the right size and is antibody-positive while quietly missing a piece, so a
+    western does not catch it. Deliberately tuned for few strong hits — a candidate must clear a
+    GT donor consensus, a pyrimidine tract before its AG, plant intron spacing, and an AT-rich
+    body, because plant intron recognition depends on it. Labelled `screen: 'consensus'` in its
+    own output: a clean result means "nothing obvious", never "nothing".
+
+  - **Start-codon context, calibrated.** Scored against real plant start codons and reported as
+    a percentile, with a warning only when the context is weak — which is usually fixable by
+    changing the leader rather than the coding sequence. The model keeps its own three refusals:
+    no initiation rate or protein-yield number, no score at all for an ATG with fewer than 12 nt
+    upstream (`None` with a reason, never a `0.0` that would read as neutral), and no window past
+    +4, even though a longer one scores better by reading coding-versus-UTR base composition,
+    which says nothing about initiation.
+
+  Known limitation, reported in every result rather than hidden: the library has no 5'UTR or TSS
+  part type, so the true transcript start is unknown. The leader is taken from the last
+  non-coding part before the CDS, and each result names the assumption it used in `leader_from`.
+
+### Attribution
+- The plant translation-initiation matrix is **vendored** from
+  [SpliceCraft](https://github.com/Binomica-Labs/SpliceCraft) by Sebastian Cocioba (Binomica
+  Labs), MIT licensed, at `app/services/vendor/splicecraft_kozak_model.py` — unmodified apart
+  from a header naming its origin, keeping its own copyright and permission notice, with the full
+  licence in `LICENSES/MIT-SpliceCraft.txt`. MIT is compatible with this project's GPL-3.0, so
+  the combined work ships under GPL-3.0 while that file keeps its own terms. It is data: three
+  constants, no imports, no logic, trained on 2,526 genes from 7 plant species. The code that
+  scores against it is ours. Regenerate it with SpliceCraft's own `scripts/calibrate_kozak.py`
+  rather than editing it.
+
+
+## [1.25.4] - 2026-12-04
+
+### Fixed
+- **A downloaded record is now its own sequence.** The GenBank export wrapped every part and
+  cassette in synthetic Type IIS sites so the file would be "re-cloneable" — 7 bp each side for
+  BsaI, 8 for BpiI. The effect was that the LOCUS length never matched the size the library
+  reported: a 142 bp Level 0 guide module downloaded as a 156 bp file, and the sites themselves
+  existed nowhere, invented at download time. Nothing is added to the sequence any more. The two
+  sizes a MoClo record has are named in the annotations instead — `/part_size` (this sequence,
+  the fragment the enzyme releases) and `/plasmid_size` (the whole plasmid you pipette) — so
+  neither can be mistaken for the other. Re-uploading still works: the part parser falls back to
+  the `/overhang_5prime`, `/overhang_3prime` and `/moclo_level` qualifiers, which both export
+  paths already wrote, and a round-trip test pins it.
+
+  This also removed the enzyme guess behind it. The wrapper chose BsaI unless the level was
+  exactly `'1'`, so a record with no level recorded got a confident wrong answer — gNP184, the
+  one part in the library with a NULL level, was exported wrapped in BsaI sites when its enzyme
+  is BpiI. With nothing being wrapped there is no enzyme to guess.
+
+- **A site that runs through a plasmid's origin is now found.** A plasmid has no first base, and
+  the one a GenBank file starts at is an artefact of whoever made the file; the same construct
+  from two sources routinely arrives at two rotations. Site finding read the sequence as a line,
+  so a recognition site straddling position 0 was invisible and everything downstream of it
+  failed. Measured by sweeping every rotation of two fixtures:
+
+  - `released_fragment` released nothing at **22 of the 284 rotations** of a Level 1 construct.
+  - `compute_slot_overhangs` found no slot at **81 of the 154 rotations** of a Level 1 acceptor
+    — so a real pICH47742 could be refused as "not an acceptor" for no reason but how its file
+    was rotated.
+
+  `find_sites_circular` pads both ends of the sequence by a full cut window, because a Type IIS
+  enzyme cuts to one side of its site and which side depends on the strand: a forward site near
+  the end needs the bases after it, a reverse site near the start the bases before it. Padding
+  one end fixed half of each number and looked like progress. Slot finding also pairs the last
+  site with the first, and a dropout that runs through the origin is spliced as the contiguous
+  backbone between the two cuts. Both sweeps now pass at every rotation, and both are tests.
+
+### Changed
+- **A digest's vector half is identified by what it carries, not by its length.** Where a stray
+  site gives the digest more than one reading, the annotations decide: a fragment carrying an
+  origin and a resistance marker is the backbone whatever its length, and one carrying lacZ-alpha
+  or ccdB is the dropout. Size is the last resort rather than the first. The old rule — shortest
+  release wins — is right most of the time and silently wrong the moment an insert outgrows its
+  carrier, which is exactly how gNP184 came to be stored as a 5,811 bp "part" when the part was
+  the 1,463 bp transcription unit inside it. New module `app/services/fragment_markers.py`,
+  deliberately biased toward answering "unknown" and falling back, because a false marker would
+  silently pick the wrong half of a digest.
+
+- **`release_or_refuse` refuses by name instead of guessing**, for callers that rewrite a record
+  rather than report on one. It raises `AmbiguousRelease` listing every candidate with its length
+  and overhangs. The repair script was one `--apply` away from rewriting gNP184 to the wrong half
+  of its own digest, and an error a person can act on is the whole difference.
+
+### Attribution
+Those last three rules are taken from [SpliceCraft](https://github.com/Binomica-Labs/SpliceCraft)
+by Sebastian Cocioba (Binomica Labs), MIT licensed, concept DOI
+[10.5281/zenodo.21960400](https://doi.org/10.5281/zenodo.21960400). No SpliceCraft code is used or
+derived from — what was taken is the reasoning, including its bias toward missing a marker rather
+than inventing one and its method of sweeping every rotation. The defects above were found in our
+own code by applying it, and the implementations and tests are our own. See `NOTICE` and the
+About page.
+
+
+## [1.25.3] - 2026-12-03
+
+### Fixed
+- **One splice, instead of four.** Joining an insert to a digested backbone is a single
+  operation, and the codebase had written it out four times. `_insert_cassette_at_slot` dropped
+  the insert's own 4 bp fusion overhangs before splicing; `assemble_level1_guide_plasmid` did
+  not, which is why every Level 1 guide plasmid the CRISPR designer made carried each scar twice
+  and came out 8 bp too long (fixed in 1.25.2, but fixed *in place*, leaving the duplicate
+  standing). A third copy sat in the simplified fallback branch, and a fourth — the arithmetic
+  that swaps an array's Level 0 overhangs for its Level 2 pair — was duplicated across
+  `plasmid_assembly.py` and `guide_designer.py`, which is how one of the two kept filing a guide
+  array as a Coding part.
+
+  There is now `splice_into_slot()`, which every path calls, and `released_level1_insert()` for
+  the overhang swap. A test asserts the module contains exactly two overhang trims and that each
+  one is inside its named primitive, so a fifth copy fails the suite rather than someone's
+  sequencing run.
+
+- **The CRISPR designer recorded plasmids built from cassettes that did not exist.** A Level 1
+  guide plasmid stored `cassette_ids = ["guide-array-pos2"]`, an id matching no row, with the
+  real breakdown only in `metadata.cassette_details`. The plasmid detail view coped; nothing else
+  did. In particular the Plasmid Assembly page offers `Cassette.get_by_owner`, so a guide unit
+  built by the designer could never be picked to build a Level 2 by hand — the designer's own
+  internal Level 2 route was the only way to use it. The guide array is now registered as a real
+  Cassette built from its Level 0 modules.
+
+  A single-guide design still gets a nominal id, because `Cassette.create` requires at least two
+  parts and a one-module array has one. That case now says so in `metadata.cassette_record`
+  rather than leaving a reader to wonder.
+
+- **Multigene plasmids did the same thing, and this one was not the designer's doing.** Chaining
+  several cassettes for a single-slot acceptor builds a synthetic insert whose id is
+  `id1+id2+id3` and which is never written to the database, and `assemble_plasmid` recorded
+  *that* as the plasmid's cassettes. It now records the cassettes actually chosen, which resolve.
+
+- **The Level 1 guide unit was named `<base>_L1_L1` and filed as Coding.** The designer names its
+  plasmid `<base>_L1` and the part derived from it appended `_L1` again. The pair now reads
+  `<base>_L1` (the plasmid you pipette) and `<base>_L1_unit` (the fragment BpiI releases). A
+  tRNA-sgRNA array transcribes guide RNA and has no reading frame, so the unit is
+  `NonCodingOther`, matching its own Level 0 modules; calling it Coding is the mislabel that
+  sends a digest after the wrong enzyme.
+
+- **The Plasmid Assembly page showed a size that disagreed with the simulation below it.** The
+  browser computed its own `~N bp` by adding the backbone's whole length to the cassettes': it
+  counted the stuffer the digest throws away and counted each fusion scar twice, reading 82-84 bp
+  over for a single-cassette build, while the simulation result a few lines down the same page
+  printed the right number. The page now displays the server's figure and shows a dash until the
+  simulation has run, rather than inventing one.
+
+- **Nothing on that page could set a cassette's orientation.** `Backbone.to_dict()` serves
+  `cassette_slots`; two other endpoints rename it `slot_count`. The page read the list endpoint
+  but asked for `slot_count`, so it was `undefined`: the slot counter read "1 / undefined",
+  `for (i = 0; i < undefined)` drew no slots at all — taking the Forward/Reverse controls with
+  them — and `length >= undefined` is false, so the guard against overfilling a one-slot acceptor
+  never fired. One helper now answers under either name.
+
+### Changed
+- The simulation runs on its own once a backbone and its cassettes are chosen, debounced and
+  keyed on the selection. Simulating writes nothing, so there was no reason to make someone ask
+  for it, and while it had not been asked for the page had no size to show. Assembling stays a
+  deliberate click: that one writes a named plasmid into a library everyone reads.
+
+
+## [1.25.2] - 2026-12-03
+
+### Fixed
+- **A Level 1 guide plasmid from the CRISPR designer was 8 bp too long: each fusion scar was
+  written twice.** Every 4 bp fusion scar exists once in a ligated product, and the retained
+  acceptor backbone already carries both of them — the sequence before the excision window ends
+  with the slot's 5' overhang, and the sequence after it begins with the 3'. The assembled guide
+  array carries its own copies too, because a Level 0 module is stored as the fragment BsaI
+  releases, overhangs included. The designer spliced the array in whole, so the junctions read
+  `GGAGGGAG` and `CGCTCGCT`, and every Level 1 guide plasmid came out 8 bp longer than the real
+  construct. This is the size discrepancy reported against the designer. The array's overhangs
+  are now dropped on splicing, but only when they are in fact the scars the backbone retains: if
+  they disagree, the insert does not belong in that slot, and trimming regardless would hide it.
+  Array feature coordinates shift with the trim.
+
+  Only this one path was affected. `_insert_cassette_at_slot`, which every other assembly goes
+  through — including the designer's own Level 2 construct — has always inserted
+  `cassette_seq[4:-4]`. That is why the Level 1 *unit part* was right while the Level 1
+  *plasmid* was not, and why the two disagreed by exactly 8 bp.
+
+### Changed
+- **A part states its two sizes separately.** A part record holds the size of the DNA it
+  describes and the size of the plasmid that DNA is supplied in, and the two are far apart: a
+  141 bp guide module lives in a 1,979 bp vector. One unlabelled "Length" was read as whichever
+  the reader expected, making a correct record look wrong by a factor of fourteen. The part
+  detail view now shows `Part size` ("the fragment its enzyme releases") and `Plasmid size`
+  ("the plasmid you pipette", naming it), and the API serves `part_size` and `plasmid_size`
+  under those names. `length` and `size` are unchanged for existing callers.
+- **An estimated plasmid size says that it is estimated.** With no recorded size and no linked
+  plasmid, the size falls back to the insert plus a typical backbone. The reaction calculator
+  still wants that estimate, but the screen no longer offers it as a measurement: the new
+  `plasmid_size_recorded` flag is false, and the row reads "estimated — no source plasmid
+  recorded for this part".
+- **A repaired part says so at the top of its page.** The suite's parts repair rewrites a part
+  that held a whole plasmid so that it holds the fragment its enzyme releases — after which the
+  record looks entirely ordinary, while anything assembled from it beforehand was built from the
+  old sequence and is not corrected. The repair writes a dated `PART REPAIRED` notice into the
+  part's comments; the part page now shows it as a banner above everything else, saying what
+  changed and what to re-check. Comments are folded away once they run past a couple of lines,
+  which a multi-paragraph warning always does, so the notice is lifted out of them rather than
+  left to be found.
+- `create_parts` still described the stored part sequence as "the FULL assembled Level 0
+  module", which 1.25.1 stopped doing. It now says the sequence is what BsaI releases, and why
+  `size` deliberately remains the source plasmid's length.
+
+## [1.25.1] - 2026-11-30
+
+### Fixed
+- **The Level 1 unit a Level 2 assembly uses is what BpiI releases, not the whole Level 1
+  plasmid.** A finished plasmid is registered as a part so it can be used at the next level, and
+  that part was given the plasmid's entire circular sequence. So a Level 1 unit carried its own
+  pICH47xxx backbone — ori, marker and both BpiI recognition sites — into the Level 2 product,
+  which came out several kb too long and still cut with BpiI. The part is now the fragment the
+  next level's enzyme releases: the transcription unit between the two inward-facing sites,
+  flanked by its two 4 bp fusion overhangs and nothing else. Its annotation is carried over in
+  the insert's own coordinates, so what stayed on the backbone is left behind, and `size` is
+  still the whole plasmid the unit is supplied in, which is what the reaction calculator needs.
+  (The Guide Designer's Level 1 units were already cut this way; ordinary assemblies were not.)
+- **A part cannot be stored describing DNA it does not carry.** A part's sequence must begin with
+  its 5' overhang and end with its 3' — the assembly engine drops the shared scar by slicing
+  `sequence[4:]`, and every compatibility check reads the declared overhangs and never the
+  sequence. The rule was only applied to uploads, so the Level 1 unit above chained on GTAA..TAGT
+  while its sequence ran GTGG..CAGA: four arbitrary bases of backbone were cut off and 6.7 kb
+  spliced in at a junction nothing had checked. It is enforced on the way into the library now,
+  whoever creates the part.
+- **The Guide Designer's Level 0 guide modules are the fragment BsaI releases.** Found by the rule
+  above. Each module part held the whole circular module plasmid (~2 kb of toolkit vector) and
+  declared TGCA..AAAC — the overhangs the guide *oligos* are ordered with, not the module's array
+  fusion sites, which are set by the position vector (GATT..AAAT for position 1, AAAT..AGTC for
+  position 2, …). The stored module is now the released insert with that fragment's own overhangs,
+  its annotation in the insert's coordinates, and the module plasmid's size for the reaction
+  calculator — the same bases the array builder chains, which it already did correctly.
+- **pAGM4673 can be uploaded as a backbone again.** The upload guards against filing a dummy or
+  end-linker as a backbone, and judged it on the fusion overhangs alone — but a Level 2 acceptor's
+  slot runs from the first position to the ring close, so pAGM4673 presents TGCC/GGGA, the same
+  pair as end-linker 7. The commonest backbone in the kit was refused as "a MoClo filler", with no
+  way through the page (`confirm_backbone` is an API-only escape hatch). What the two sites cut
+  out tells them apart: a filler carries 23–34 bp between them, an acceptor a dropout of hundreds
+  to thousands of bases.
+- **A Level 1 part must be clean for BpiI.** The internal-site check was skipped for Level 1+
+  parts because they were "expected to contain BpiI sites for Level 2 assembly". They are not: a
+  released unit carries no recognition site, only its two fusion overhangs — the sites belong to
+  the plasmid it is released from. BpiI is now checked for a Level 1 part (a stray BsaI inside one
+  cannot touch a Level 2 reaction, so it is left alone); Level 0 parts are checked for both.
+
+## [1.25.0] - 2026-11-29
+
+### Security
+- **What people write is no longer put into the page as markup.** Part, cassette, backbone and
+  plasmid names, descriptions and comments, GenBank feature labels from uploaded files, backbone
+  metadata (antibiotic, origins, freezer location, plasmid ID) and the text of server error
+  messages were all interpolated straight into the page. Parts are shared between labs, so
+  whoever wrote one chose what ran for everybody who looked at it. All of it is escaped now,
+  and a test scans every script for the pattern.
+- **A name is never pasted into a button's handler.** The card buttons built their own
+  `onclick="deletePlasmid('…name…')"`. Escaping turns an apostrophe into `&#39;`, which the
+  browser decodes *before* parsing the script in the attribute — so a backbone called
+  "Mary's vector" broke its own buttons, and a crafted name ran as code rather than showing as
+  text. The id and name travel on the card as data now, read by one listener per list.
+
+### Fixed
+- **A reaction that cannot be made is refused instead of written up as a recipe.** When the DNA
+  came to more than the whole reaction volume, the water came out negative and was reported as
+  a volume to pipette. It now says by how much the DNA overruns, or that the water is below what
+  can be pipetted, and works out the smallest total volume that does work.
+- **A part's size is the whole plasmid it is supplied in.** You pipette the plasmid, not the
+  insert, so the reaction calculator needs the plasmid's length. A Level 1 guide unit stores only
+  the released insert as its sequence, so with the size unset the calculator fell back to an
+  "insert + 2500 bp" guess: a construct of 915 bp was reported as 3335. Sizes are filled in from
+  the linked plasmid where a part never recorded one, including in the cassette snapshots the
+  calculator actually reads.
+- **Deleting a plasmid no longer takes the sizes of the parts cut from it.** Those parts point at
+  the plasmid for their size, so deleting it left them with none. The size is written onto them
+  first, and the warning now names the parts that depend on the plasmid before anything goes.
+- **A backbone's cassette slots are shown instead of "Position: undefined undefined".** The
+  detail view read a position and strand off each entry, but an entry is a *slot* — a pair of cut
+  sites with the insert between them — so there was no single position to read. It now shows the
+  slot's enzyme, both overhangs, both cut sites and where the cassette sits, and nothing in that
+  block was styled at all before.
+- **An assembled part records who made it by name.** Assembly stored the owner's id where every
+  other path stores a username, so the part showed a bare UUID as its contributor — and the
+  delete check compares against the username and, unlike the edit check, has no admin bypass, so
+  the person who made the part was refused permission to delete it.
+- **A part's MoClo level is saved when the part is created.** The level was read from the form and
+  validated, then dropped, so a part uploaded as Level 1 came back with no level and was not
+  offered where only Level 1 parts can be used.
+- **A plasmid map asked for as linear comes back linear.** The image endpoint offered
+  `format=circular|linear`, read the value and threw it away. An unknown format is now refused
+  rather than quietly drawn as a circle.
+
+### Changed
+- **The backbone and plasmid cards are laid out.** The stylesheet was still addressing an older
+  markup, so the title, the badges and the metadata sat flush against the card edge with no
+  padding at all while the description alone carried an inset. Every band of the card now shares
+  one inset, the metadata reads as an aligned label/value column instead of running together as
+  `Created:21-11-2026`, and the cards in a row end level with each other.
+- **A card shows a sample of a plasmid's features, not all of them.** One construct carries 29,
+  which made that card half again as tall as its neighbours and buried the buttons under a wall
+  of pills. The first eight are shown with a quiet "+21 more"; the full list is in the detail view.
+- **Long annotation and long comments fold away.** A GenBank feature list and the assembly
+  lineage — a couple of thousand characters of it — pushed everything else off the screen. Both
+  are collapsed by default, with a count of what is hidden, and open where they are.
+- **Buttons on a card sit in rows that mean something.** The way in on the left, the download
+  formats grouped and quieter beneath as one choice rather than four actions, and deleting apart
+  from both.
+- **The badges say what a thing is for.** How many cassette slots a backbone has, its level and
+  its resistance, how many parts are shown against how many exist, and a backbone with no slots
+  found says so rather than showing "0 slots" as though it were a property of the vector.
+- **"Fix Compatibility" is now "Re-scan Overhangs"**, is only shown to admins, since it calls an
+  admin-only endpoint, and says what it will do and that nothing is deleted.
+
+### Internal
+- The container is built in stages, so the tests can use node to run the browser-side JavaScript
+  under test while the image that serves the app carries no test tooling. `make test-docker` runs
+  the whole suite that way.
+
+## [1.24.2] - 2026-11-23
+
+### Fixed
+- **A part uploaded from a plasmid is drawn from its own features, not its backbone's.** A part
+  keeps the whole source plasmid's annotation, so DEMO pNOS — 524 bp — carried its plasmid's SmR
+  promoter at 654–759 and SmR at 759–1770. Those were the two the drawing picked, and at 524 bp to
+  the canvas they landed past its right edge: the part looked blank. Anything annotated outside the
+  part's own length is now left out.
+- **A feature's type is recognised however the file writes it.** GenBank carries the type as its
+  author typed it — `Promoter`, `Misc._feature`, `5'_UTR` — and only the exact lower-case spellings
+  were matched, so a part's own promoter was passed over while its backbone's was drawn. Matching
+  ignores case and punctuation now, in the drawing and on the type badges, and 5'/3' UTRs and
+  primer-binding sites have colours of their own.
+
+## [1.24.1] - 2026-11-23
+
+### Fixed
+- **A part's diagram shows its blocks again.** They were drawn, then faded in by an animation that
+  set their opacity in the wrong place and never lifted it, so a part opened as its white labels on
+  a white background. The diagram also stands still now, drawn as it is, when the animation library
+  cannot be fetched.
+- **A CRISPR guide module has a diagram at all.** Only CDS, promoter, terminator and intron features
+  were ever drawn, and a guide module has none of them, so it said "No annotated parts". A part
+  annotated with anything else is now drawn from what it has: the tRNA in purple, the sgRNA scaffold
+  in teal, and the protospacer — the one piece that differs between guides — in orange. The 4 bp
+  fusion sites are thin markers across the blocks they sit in, rather than blocks of their own, and
+  pointing at any block names it with its position, for when the label does not fit inside it.
+- **A guide module is drawn at a size it can be read at.** Its 200 bp of features inside a 2 kb part
+  were a sliver at one end; when everything annotated sits within less than half the part, that
+  stretch is drawn instead and the scale says so, as `278 bp (of 2035)`.
+- **A feature's type badge is readable.** Types without a colour of their own — `misc_feature`,
+  `tRNA`, `gRNA_Scaffold` — were white text on a transparent background. Every badge now has a
+  background, and those three carry the colours their blocks are drawn in.
+
+### Changed
+- **The buttons above a part or a backbone sit in a row of their own**, below the title, all the same
+  height, and wrap together when the window is narrow. They were spaced along the title line, where a
+  long part name squeezed them to different widths and pushed them off the edge. Deleting sits apart
+  from the rest.
+- Stylesheets and scripts are fetched afresh when the tool is updated, instead of browsers holding on
+  to old copies of them.
+
+## [1.24.0] - 2026-11-21
+
+### Changed
+- **The protocol, the reaction calculator and the cycler steps follow the lab's MoClo Protocol SOP.**
+  The reaction is now 10X rCutSmart Buffer (NEB) in place of 10x Buffer G (Thermo), 1 µL of T4 DNA Ligase
+  at 400,000 U/mL (400 units, was 0.4 µL and 2 units), and 1 µL of enzyme at 20,000 U/mL (20 units, was
+  10). The standard molar ratio is 1:3 acceptor vector to insert, so 40 fmol of vector and 120 fmol of each
+  insert, where it was 2:1 and 80 fmol; the calculator's ratio box now opens on 3:1. The thermal cycling
+  program is 37°C for 20 s, then 30 cycles of 37°C 5 min / 16°C 5 min, then 37°C 10 min, 50°C 5 min,
+  80°C 5 min and a 12°C hold — about 5.5 hours, where the old program was 60 cycles of 37°C/22°C for
+  about 20 hours and finished at 65°C. Difficult and multipart assemblies now say to transform the whole
+  20 µL rather than 5–10 µL. The materials list carries the suppliers and enzyme concentrations, and the
+  storage notes say MoClo components come from the -80°C glycerol stocks, with everything else at -20°C.
+  Level 2's enzyme is written BbsI-HF/BpiI, the two being isoschizomers, because BbsI-HF is what the SOP
+  stocks. The reaction mix shown after a plasmid assembly follows all of the same numbers.
+- **The reaction calculator says when a volume is too small to pipette, instead of showing 0.**
+  Below 0.2 µL (the bottom of a P2's range) a volume rounded to 0.00 or 0.0 and the mix still looked
+  usable. Now any volume under 0.2 µL is an error and no mix is shown. If a reagent that scales with the
+  reaction (buffer, ATP, enzyme, ligase) or the water is too small, the calculator asks for a larger
+  reaction and gives the smallest volume that works (a 10 µL reaction asks for 20 µL, for its 0.1 µL of ATP).
+  If a DNA volume is too small, it asks for the stock to be diluted and gives the concentration to dilute
+  to, because the fmol of DNA, and so its volume, doesn't change with the reaction volume. The mix shown
+  after a plasmid assembly gets the same check. The enzyme line now shows two decimals, so 0.75 µL is no
+  longer shown as 0.8.
+
+## [1.23.0] - 2026-11-19
+
+### Changed
+- **A .gb with more cloning sites than a part can have says so, and says which fragment is the part.**
+  A MoClo part carries exactly one pair of Type IIS sites, one at each end. A file from outside often
+  carries more — a whole plasmid exported as a part, or a part that was wrapped in sites twice — and the
+  upload then failed with "Sequence must start with the 5' overhang", which said nothing about the real
+  problem. The upload now counts the sites, says how many it found of each motif, says what the first pair
+  actually releases against the overhangs the file declares, and asks the person to go back to their sequence
+  and work out which stretch of it is the part before uploading only that. A file with one pair whose declared
+  overhangs simply disagree with its sequence is told that instead. The message does not guess which fragment
+  is the part: a guess would be read as the answer, and a part uploaded on a wrong guess stays wrong in the
+  library. Parse messages also lost their "GenBank parsing error:" prefix, which suggested the file was
+  malformed GenBank when it was not.
+
+## [1.22.1] - 2026-11-13
+
+### Fixed
+- **The teaching demo could not see its own linkers and acceptors on a fresh install.** The demo library's four generated linkers and two generated acceptors were not marked as kits MoClo ships with, so the demo's accounts (which see their own chair group and the shipped kits) could not see them, and `demo/demo.sh load` stopped. They are now marked as shipped kits when they are made, and at every start for installs that already have them, once: an administrator who un-marks one is not overridden. On a fresh install, where `admin` owns the demo records, the bundled Plant MoClo kit parts were likewise marked by `admin` rather than by MoClo; they are now MoClo's marks too.
+
+## [1.22.0] - 2026-11-08
+
+### Changed
+- **What someone who left kept to themselves opens to their lab.** When a person is archived on the suite's dashboard, their transcription units and saved constructs (until then theirs alone) are shown to the lab leads and lab admins of their labs, and to administrators: read-only, marked "from <name>, archived". Their parts, backbones and plasmids were already their chair group's.
+
+## [1.21.0] - 2026-11-08
+
+### Demo
+- **The teaching demo sees only the demo's.** Someone in the suite's demo sees the demo's records and the kits MoClo ships with (the toolkit and the Plant kit): not another chair group's library shared with theirs, nor a part or backbone an administrator added or marked. Their Library sharing tab shows their own chair group only, and the demo's library is not shared out.
+
+### Added
+- **What an administrator adds is seen by every lab.** A part or backbone added by an administrator
+  of the suite is marked reference (public) as it is added, like the built-in kits, instead of
+  having to be marked by hand. It can still be un-marked, which takes it back to the
+  administrator's chair group. Records added before this are left as they were.
+
+### Changed
+- **Sharing a chair group's library with another is the lab admin's.** It used to be any lab lead's
+  of the chair group; now it is a lab admin's (a lab lead with the suite's `lab_admin` flag) and
+  administrators', as for notebooks. MoClo now reads that flag from the suite.
+- The help, About and Library sharing pages say who sees what: the chair group by default, the
+  chair groups it shares with, and every lab for reference kits.
+
+## [1.20.0] - 2026-11-06
+
+### Changed
+- **The library is each chair group's.** Inside Trellis Tools, a part, backbone or assembled plasmid
+  belongs to the labs of whoever added it and is seen by their chair group (labs that work together, set
+  by an administrator on the suite's dashboard). A lab in no chair group keeps its records to itself.
+  Changing a record stays with its owner and administrators, as before. Lists, opening, compatibility,
+  translation, downloads, maps, building a cassette and the CRISPR Designer's pickers all follow it.
+  Outside the suite nothing changes: everyone sees everything.
+- **Reference records are everyone's.** The built-in MoClo toolkit (contributor or owner `system`) always
+  is; the bundled Plant MoClo kit (Addgene #1000000044) is marked reference once, when it is first found;
+  an administrator marks or un-marks any part or backbone in the Admin page's new *Reference* column.
+
+### Added
+- **Chair groups share their library.** A new *Library sharing* tab (also *MoClo sharing* on the suite's
+  dashboard) lets an administrator, or a lead of one of its labs, share a chair group's library with
+  another chair group, which sees it read-only. Sharing is one way. `GET/POST/DELETE /api/library/sharing`
+  and `PUT /api/library/reference`.
+- Two tables in `moclo.db`, `library_reference` and `library_shares`, created on start. The Sequence
+  Editor reads them for its MoClo card. Labs and chair groups are read from the suite's database
+  (`SUITE_DATABASE_PATH`), never written; the suite mounts it from 2.36.0.
+
+## [1.19.1] - 2026-11-05
+
+### Changed
+- The Plasmid Editor is now called the **Sequence Editor**. Every mention and link here follows the new
+  name. Nothing else changes: the tool is at the same address, and records and links are untouched.
+
 ## [1.19.0] - 2026-10-31
 
 ### Added

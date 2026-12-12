@@ -94,7 +94,7 @@ async function loadParts() {
         filteredParts = [...allParts];
         renderPartsList();
     } catch (error) {
-        container.innerHTML = `<div class="error-message">Failed to load parts: ${error.message}</div>`;
+        container.innerHTML = `<div class="error-message">Failed to load parts: ${escapeHtml(error.message)}</div>`;
     }
 }
 
@@ -381,7 +381,7 @@ function renderAssemblyPreview() {
                 <div class="part-order">${index + 1}</div>
                 <div class="insert-direction ${orientation}">${arrow}</div>
                 <div class="selected-part-info">
-                    <div class="selected-part-name">${part.name}</div>
+                    <div class="selected-part-name">${escapeHtml(part.name)}</div>
                     <div class="selected-part-overhangs">
                         <div class="overhang-display">
                             <span class="label">5':</span>

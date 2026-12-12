@@ -2,7 +2,7 @@
 Main Flask application entry point.
 """
 
-APP_VERSION = '1.19.0'
+APP_VERSION = '1.27.0'
 
 from flask import Flask, render_template, request, session, redirect, url_for
 from flask_cors import CORS
@@ -85,12 +85,28 @@ def create_app():
             'embed': suite_auth.embedded(),
             'dashboard_url': suite_auth.dashboard_url() if suite_auth.enabled() else '/dashboard',
             'admin_url': suite_auth.dashboard_url('moclo-library') if suite_auth.enabled() else '/admin',
+            # Who curates the library (the MoClo library page, re-scanning backbones): a lab admin,
+            # not the suite's administrator as such (library_access.curates).
+            'curator': _curator(),
         }
+
+    def _curator() -> bool:
+        from flask import session
+        from app.models.user import User
+        from app.services import library_access
+        username = session.get('username')
+        if not username:
+            return False
+        try:
+            return library_access.curates(User.get_by_username(username))
+        except Exception:  # noqa: BLE001 - a page still renders without the link
+            return False
     
 
     # Register blueprints
     from app.api import auth_bp, parts_bp, cassettes_bp, visualize_bp, backbones_bp, plasmids_bp, admin_bp, guide_designer_bp
     from app.api.user_dashboard import user_dashboard_bp
+    from app.api.library import library_bp
     app.register_blueprint(auth_bp, url_prefix='/api/auth')
     app.register_blueprint(parts_bp, url_prefix='/api/parts')
     app.register_blueprint(cassettes_bp, url_prefix='/api/cassettes')
@@ -100,6 +116,7 @@ def create_app():
     app.register_blueprint(admin_bp, url_prefix='/api/admin')
     app.register_blueprint(guide_designer_bp, url_prefix='/api/guide-designer')
     app.register_blueprint(user_dashboard_bp, url_prefix='/api/me')
+    app.register_blueprint(library_bp, url_prefix='/api/library')
     
     # Web interface routes
     @app.route('/')

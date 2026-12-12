@@ -95,7 +95,7 @@ def test_parts():
     part1 = Part.create(
         name="Test Part 1",
         part_type="Coding",
-        sequence="AAAATTTTCCCCGGGG",
+        sequence="AAAATTTTCCCCGGGGTTTT",
         overhang_5prime="AAAA",
         overhang_3prime="TTTT",
         lab_source="Test Lab",
@@ -104,7 +104,7 @@ def test_parts():
     part2 = Part.create(
         name="Test Part 2",
         part_type="NonCodingPromoter",
-        sequence="TTTTCCCCGGGGAAAA",
+        sequence="TTTTCCCCGGGGAAAACCCC",
         overhang_5prime="TTTT",
         overhang_3prime="CCCC",
         lab_source="Test Lab",

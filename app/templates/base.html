@@ -9,12 +9,12 @@
     <title>{% block title %}MoClo Library Tool{% endblock %}</title>
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='trellis/moclo.svg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='trellis/trellis.css') }}?v=3.0">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v=3.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ app_version }}">
     {% block extra_css %}{% endblock %}
     {# In a tab of the suite's dashboard, links open their page in the window, not inside the tab. #}
     {% if embed %}<base target="_top">{% endif %}
 </head>
-<body data-notebook="{{ notebook_url }}" data-is-admin="{{ 'true' if session.get('is_admin') else 'false' }}" data-username="{{ session.get('username', '') }}" class="tt{% if embed %} embedded{% endif %}">
+<body data-notebook="{{ notebook_url }}" data-username="{{ session.get('username', '') }}" class="tt{% if embed %} embedded{% endif %}">
     {% if not embed %}
     {% if suite_mode %}
     <script>
@@ -40,7 +40,8 @@
             </nav>
             <nav class="tt-links">
                 <a href="{{ dashboard_url }}">Dashboard</a>
-                {% if session.get('is_admin') %}<a href="{{ admin_url }}">Admin</a>{% endif %}
+                {# The library page is a lab admin's; outside the suite it also holds the accounts, an administrator's. #}
+                {% if curator or (session.get('is_admin') and not suite_mode) %}<a href="{{ admin_url }}">{{ 'MoClo library' if suite_mode else 'Admin' }}</a>{% endif %}
                 <a href="/help">Help</a>
                 <a href="/about">About</a>
             </nav>
@@ -84,7 +85,7 @@
     <script src="https://cdn.jsdelivr.net/npm/animejs@3.2.2/lib/anime.min.js"></script>
     <script src="{{ url_for('static', filename='js/main.js') }}?v={{ app_version }}"></script>
     <script src="{{ url_for('static', filename='js/notebook.js') }}?v={{ app_version }}"></script>
-    <script src="{{ url_for('static', filename='js/svg-animate.js') }}?v=1.0"></script>
+    <script src="{{ url_for('static', filename='js/svg-animate.js') }}?v={{ app_version }}"></script>
     <script src="{{ url_for('static', filename='trellis/modules.js') }}?v={{ app_version }}" defer></script>
     {% block extra_js %}{% endblock %}
 </body>

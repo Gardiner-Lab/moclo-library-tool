@@ -286,14 +286,56 @@ class FinalPlasmid:
         return plasmids
     
     def delete(self) -> None:
-        """Delete this plasmid from the database."""
+        """
+        Delete this plasmid from the database.
+
+        Parts live in their own database and keep the id of the plasmid they
+        were cut from, so deleting a plasmid leaves them pointing at nothing.
+        Any such part is given this plasmid's size first; without it the
+        reaction calculator falls back to a guess, and the part's size would be
+        lost for good when the plasmid goes.
+        """
+        self._keep_size_on_dependent_parts()
         conn = get_connection()
         cursor = conn.cursor()
-        
+
         cursor.execute('DELETE FROM final_plasmids WHERE id = ?', (self.id,))
-        
+
         conn.commit()
         conn.close()
+
+    def dependent_parts(self) -> List[Dict[str, Any]]:
+        """
+        The parts that were cut from this plasmid, as {'id', 'name'}.
+
+        They are in their own database and only name this plasmid by id, so
+        deleting it leaves them pointing at nothing. Whoever is deleting should
+        be told which parts those are first.
+        """
+        try:
+            from app.models.parts_database import get_parts_database
+            with get_parts_database().get_connection() as conn:
+                rows = conn.execute(
+                    'SELECT id, name FROM parts WHERE plasmid_id = ? ORDER BY name', (self.id,)
+                ).fetchall()
+            return [{'id': r['id'], 'name': r['name']} for r in rows]
+        except Exception:  # noqa: BLE001
+            return []
+
+    def _keep_size_on_dependent_parts(self) -> None:
+        """Record this plasmid's size on the parts that were cut from it."""
+        try:
+            size = self.size
+            if not size:
+                return
+            from app.models.parts_database import get_parts_database
+            with get_parts_database().get_connection() as conn:
+                conn.execute(
+                    'UPDATE parts SET size = ? WHERE plasmid_id = ? AND (size IS NULL OR size = 0)',
+                    (int(size), self.id),
+                )
+        except Exception:  # noqa: BLE001  — never block the delete over this
+            pass
     
     def update(self) -> None:
         """Update this plasmid in the database."""

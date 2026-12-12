@@ -29,33 +29,37 @@ def _get_cairosvg():
     return _cairosvg
 
 
-# Type IIS wrappers so an exported part or cassette is a genuine, re-cloneable
-# MoClo unit: a forward recognition site + spacer, the body (which already
-# carries its own 4 bp overhangs), then a spacer + reverse recognition site.
-# The spacer lengths match what part_genbank_parser_v2 expects (BsaI cuts 1 nt
-# after the site, BpiI 2 nt after).
-_MOCLO_WRAP = {
-    'BsaI': ('GGTCTCA', 'TGAGACC'),
-    'BpiI': ('GAAGACAA', 'TTGTCTTC'),
-}
+# An exported record carries its own sequence and nothing else.
+#
+# This used to wrap a part or cassette in synthetic Type IIS sites so the file
+# was "re-cloneable": 7 bp each side for BsaI, 8 for BpiI. The effect was that
+# the LOCUS length never matched the size the library reported for the record —
+# a 142 bp Level 0 guide module downloaded as a 156 bp file — and the sites
+# themselves existed nowhere, invented at download time. The sizes are facts
+# about the record and belong in the annotations; the sequence is the sequence.
+#
+# Re-uploading still works: part_genbank_parser_v2 falls back to the
+# /overhang_5prime, /overhang_3prime and /moclo_level qualifiers that both
+# export paths write when a file carries no Type IIS sites.
 
 
-def _wrap_with_typeiis(sequence: str, enzyme: str):
-    """Return (wrapped_sequence, offset) where offset is the prefix length."""
-    prefix, suffix = _MOCLO_WRAP.get(enzyme, _MOCLO_WRAP['BsaI'])
-    return prefix + sequence + suffix, len(prefix)
+def _size_qualifier_lines(part_size: int, plasmid_size=None):
+    """
+    The two sizes a MoClo record has, said plainly so neither can be mistaken
+    for the other.
 
-
-def _typeiis_site_feature_lines(enzyme: str, total_length: int):
-    """FEATURES lines annotating the two flanking Type IIS sites."""
-    lines = [
-        "     misc_feature    1..6",
-        f'                     /label="{enzyme} site"',
-        '                     /note="Type IIS recognition site, removed on assembly"',
-        f"     misc_feature    complement({total_length - 5}..{total_length})",
-        f'                     /label="{enzyme} site"',
-        '                     /note="Type IIS recognition site, removed on assembly"',
-    ]
+    `part_size` is this sequence: the fragment the enzyme releases, overhangs
+    included. `plasmid_size` is the whole circular plasmid it is supplied in,
+    which is what you pipette and what a reaction calculation needs. They are
+    very different numbers - a 142 bp guide module lives in a 1,978 bp plasmid -
+    and showing one without naming it is how they get confused.
+    """
+    lines = [f'                     /part_size="{part_size}"']
+    if plasmid_size and int(plasmid_size) != int(part_size):
+        lines.append(f'                     /plasmid_size="{plasmid_size}"')
+        lines.append('                     /note="part_size is this sequence, the fragment '
+                     'the enzyme releases. plasmid_size is the whole plasmid it is supplied '
+                     'in, which is what you pipette."')
     return lines
 
 
@@ -151,12 +155,9 @@ def generate_genbank(cassette: Cassette) -> str:
         if part:
             parts.append(part)
     
-    # Wrap the assembled sequence in Type IIS sites so the exported .gb is a
-    # genuine, re-cloneable MoClo unit. A Level 1 cassette is flanked by BpiI
-    # (for Level 2 assembly); a Level 2 cassette by BsaI.
+    # The cassette's own sequence, exported as it is stored.
     body = cassette.assembled_sequence
-    enzyme = 'BsaI' if str(getattr(cassette, 'level', '') or '') == '2' else 'BpiI'
-    wrapped_sequence, wrap_offset = _wrap_with_typeiis(body, enzyme)
+    wrapped_sequence, wrap_offset = body, 0
 
     # Generate LOCUS line
     # Format: LOCUS <name> <length> bp DNA linear <date>
@@ -180,7 +181,7 @@ def generate_genbank(cassette: Cassette) -> str:
     features_lines.append(f'                     /moclo_level="{cassette.level or "1"}"')
     features_lines.append(f'                     /overhang_5prime="{body[:4]}"')
     features_lines.append(f'                     /overhang_3prime="{body[-4:]}"')
-    features_lines.extend(_typeiis_site_feature_lines(enzyme, sequence_length))
+    features_lines.extend(_size_qualifier_lines(len(body)))
 
     # Calculate positions for each part in the assembled sequence
     position = 1 + wrap_offset
@@ -426,13 +427,10 @@ def generate_part_genbank(part: Part) -> str:
     import re
     from app.models.part import Part
     
-    # Wrap the part body in Type IIS sites so the exported .gb is a genuine,
-    # re-cloneable MoClo part. Level 1 parts (cassettes used as parts) are
-    # flanked by BpiI; everything else by BsaI.
+    # The part's own sequence, exported as it is stored.
     body = part.sequence
     body_length = len(body)
-    enzyme = 'BpiI' if str(getattr(part, 'level', '') or '') == '1' else 'BsaI'
-    wrapped_sequence, wrap_offset = _wrap_with_typeiis(body, enzyme)
+    wrapped_sequence, wrap_offset = body, 0
 
     # Generate LOCUS line
     locus_name = part.name.replace(' ', '_')[:16]
@@ -457,7 +455,6 @@ def generate_part_genbank(part: Part) -> str:
     }
     feature_type = feature_type_map.get(part.part_type, 'misc_feature')
 
-    features_lines.extend(_typeiis_site_feature_lines(enzyme, sequence_length))
 
     # Add main feature for the part sequence (offset past the 5' Type IIS site)
     features_lines.append(f"     {feature_type:<16}{1 + wrap_offset}..{body_length + wrap_offset}")
@@ -473,6 +470,7 @@ def generate_part_genbank(part: Part) -> str:
     features_lines.append(f'                     /contributor="{part.contributor}"')
     features_lines.append(f'                     /overhang_5prime="{part.overhang_5prime}"')
     features_lines.append(f'                     /overhang_3prime="{part.overhang_3prime}"')
+    features_lines.extend(_size_qualifier_lines(body_length, getattr(part, 'size', None)))
     
     # Add optional metadata
     if hasattr(part, 'plasmid_id') and part.plasmid_id:

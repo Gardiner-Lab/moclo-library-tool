@@ -10,12 +10,15 @@
             <p class="page-subtitle">Manage plasmid backbones for cassette assembly</p>
         </div>
         <div class="page-header-actions">
-            <button id="fixBackbonesBtn" class="btn btn-secondary" title="Fix backbone compatibility" onclick="fixBackbones()">
-                <img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/wrench.svg') }}" alt=""> Fix Compatibility
+            {# Re-reads the backbones' sequences to work out their overhangs again. It is upkeep after
+               an import or an upgrade, a lab admin's, for their labs' backbones, so only they see it. #}
+            {% if curator %}
+            <button id="fixBackbonesBtn" class="btn btn-secondary"
+                    title="Read your labs' backbones' sequences again and work out their overhangs, so that which cassettes fit is up to date. Lab admin upkeep; nothing is deleted."
+                    onclick="fixBackbones()">
+                <img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/wrench.svg') }}" alt=""> Re-scan Overhangs
             </button>
-            <button id="refreshBtn" class="btn btn-secondary" title="Refresh backbones">
-                <img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/refresh.svg') }}" alt=""> Refresh
-            </button>
+            {% endif %}
             <button id="showUploadBtn" class="btn btn-primary" onclick="showUploadForm()">
                 <img class="tt-glyph" src="{{ url_for('static', filename='trellis/glyphs/add.svg') }}" alt=""> Upload Backbone
             </button>
@@ -255,7 +258,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{{ url_for('static', filename='js/backbones.js') }}"></script>
+<script src="{{ url_for('static', filename='js/backbones.js') }}?v={{ app_version }}"></script>
 <script>
     document.addEventListener('DOMContentLoaded', () => {
         initBackbones();
@@ -278,13 +281,15 @@
         const btn = document.getElementById('fixBackbonesBtn');
         const originalText = btn.innerHTML;
         
-        if (!confirm('This will re-analyze all backbones to fix compatibility checking. Continue?')) {
+        if (!confirm('Read the sequences of your labs\' backbones again and work out their overhangs?\n\n'
+                + 'This refreshes which cassettes each backbone accepts. Nothing is deleted, '
+                + 'and no sequence is changed.')) {
             return;
         }
         
         try {
             btn.disabled = true;
-            btn.innerHTML = '⏳ Fixing...';
+            btn.innerHTML = '⏳ Re-scanning…';
             
             const response = await fetch('/api/admin/fix-backbones', {
                 method: 'POST',
@@ -296,9 +301,11 @@
             const data = await response.json();
             
             if (response.ok) {
-                alert(`✓ Fixed ${data.updated} of ${data.total} backbones\n\nUpdated: ${data.updated}\nFailed: ${data.failed}`);
-                // Refresh the backbones list
-                initBackbones();
+                alert(`✓ Re-scanned ${data.total} backbone${data.total === 1 ? '' : 's'}.\n\n`
+                    + `Overhangs brought up to date: ${data.updated}\n`
+                    + `Could not be read: ${data.failed}`);
+                // Bring the backbones list up to date (not initBackbones(), which adds its listeners again)
+                loadBackbones({ quiet: true });
             } else {
                 alert(`Error: ${data.message || 'Failed to fix backbones'}`);
             }

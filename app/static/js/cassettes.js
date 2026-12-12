@@ -11,10 +11,9 @@ let currentCassetteDetail = null;
  */
 async function initCassettes() {
     // Set up event listeners
-    document.getElementById('refreshCassettes').addEventListener('click', loadCassettes);
-
-    // Load cassettes
+    // Load cassettes, and again when the tab comes back into view
     await loadCassettes();
+    reloadWhenShown(() => loadCassettes({ quiet: true }));
 
     // Open a cassette's details if ?view=<id> is in the URL (as from a saved construct on the dashboard)
     const viewId = new URLSearchParams(window.location.search).get('view');
@@ -22,11 +21,12 @@ async function initCassettes() {
 }
 
 /**
- * Load all cassettes for the current user
+ * Load all cassettes for the current user. Quiet (a reload behind the page, on coming back to the tab):
+ * no spinner, and a failure leaves the list as it was.
  */
-async function loadCassettes() {
+async function loadCassettes({ quiet = false } = {}) {
     const container = document.getElementById('cassettesContainer');
-    container.innerHTML = `
+    if (!quiet) container.innerHTML = `
         <div class="loading-state">
             <div class="spinner"></div>
             <p>Loading cassettes...</p>
@@ -38,9 +38,10 @@ async function loadCassettes() {
         cassettes = response.cassettes || [];
         renderCassettes();
     } catch (error) {
+        if (quiet) return;
         container.innerHTML = `
             <div class="error-state">
-                <div class="error-message">Failed to load cassettes: ${error.message}</div>
+                <div class="error-message">Failed to load cassettes: ${escapeHtml(error.message)}</div>
                 <button class="btn btn-primary" onclick="loadCassettes()">Try Again</button>
             </div>
         `;
@@ -91,7 +92,8 @@ function createCassetteCard(cassette) {
     const header = document.createElement('div');
     header.className = 'cassette-header';
     header.innerHTML = `
-        <div class="cassette-name">${escapeHtml(cassette.name)}</div>
+        <div class="cassette-name">${escapeHtml(cassette.name)}${cassette.archived_owner
+            ? ` <span class="cassette-meta-item" title="They have left: their lab's leads and lab admins see it, read-only">from ${escapeHtml(cassette.archived_owner)}, archived</span>` : ''}</div>
         <div class="cassette-meta">
             <span class="cassette-meta-item">
                 <span><img class="tt-glyph" src="/static/trellis/glyphs/calendar.svg" alt=""></span>
@@ -105,6 +107,9 @@ function createCassetteCard(cassette) {
                 <span><img class="tt-glyph" src="/static/trellis/glyphs/ruler.svg" alt=""></span>
                 <span>${cassette.length} bp</span>
             </span>
+            ${cassette.level ? `<span class="cassette-meta-item" title="A Level ${cassette.level} cassette">
+                <span class="type-badge level-badge level-${escapeHtml(String(cassette.level))}">Level ${escapeHtml(String(cassette.level))}</span>
+            </span>` : ''}
         </div>
     `;
 
@@ -116,7 +121,7 @@ function createCassetteCard(cassette) {
     // Load visualization
     const img = document.createElement('img');
     img.src = `/api/visualize/cassette/${cassette.id}`;
-    img.alt = `Visualization of ${cassette.name}`;
+    img.alt = `Visualization of ${cassette.name}`;  // alt is set as a property, not parsed as HTML
     img.onerror = () => {
         visualization.innerHTML = '<p style="color: var(--text-secondary);">Visualization unavailable</p>';
     };
@@ -126,21 +131,21 @@ function createCassetteCard(cassette) {
     const actions = document.createElement('div');
     actions.className = 'cassette-actions';
     actions.innerHTML = `
-        <button class="btn-export" onclick="exportCassette('${cassette.id}', 'fasta')" title="Export as FASTA">
-            <img class="tt-glyph" src="/static/trellis/glyphs/doc.svg" alt=""> FASTA
-        </button>
-        <button class="btn-export" onclick="exportCassette('${cassette.id}', 'genbank')" title="Export as GenBank">
-            <img class="tt-glyph" src="/static/trellis/glyphs/doc.svg" alt=""> GenBank
-        </button>
-        <button class="btn-export" onclick="exportCassette('${cassette.id}', 'snapgene')" title="Export as SnapGene (.dna)">
-            <img class="tt-glyph" src="/static/trellis/glyphs/doc.svg" alt=""> SnapGene
-        </button>
-        <button class="btn-export" onclick="exportCassette('${cassette.id}', 'svg')" title="Export as SVG image">
-            <img class="tt-glyph" src="/static/trellis/glyphs/image.svg" alt=""> SVG
-        </button>
-        <button class="btn-delete" onclick="deleteCassette('${cassette.id}')" title="Delete cassette">
-            <img class="tt-glyph" src="/static/trellis/glyphs/trash.svg" alt="">
-        </button>
+        <div class="cassette-actions-main">
+            <button class="btn btn-primary btn-view" onclick="showCassetteDetail('${cassette.id}')">
+                Open
+            </button>
+            ${cassette.archived_owner ? '' : `<button class="btn-delete" onclick="deleteCassette('${cassette.id}')" title="Delete this cassette" aria-label="Delete this cassette">
+                <img class="tt-glyph" src="/static/trellis/glyphs/trash.svg" alt="">
+            </button>`}
+        </div>
+        <div class="cassette-downloads">
+            <span class="downloads-label">Download</span>
+            <button class="btn-export" onclick="exportCassette('${cassette.id}', 'fasta')" title="Download as FASTA">FASTA</button>
+            <button class="btn-export" onclick="exportCassette('${cassette.id}', 'genbank')" title="Download as GenBank">GenBank</button>
+            <button class="btn-export" onclick="exportCassette('${cassette.id}', 'snapgene')" title="Download as SnapGene (.dna)">SnapGene</button>
+            <button class="btn-export" onclick="exportCassette('${cassette.id}', 'svg')" title="Download the diagram as an SVG image">SVG</button>
+        </div>
     `;
 
     card.appendChild(header);
@@ -176,7 +181,7 @@ async function showCassetteDetail(cassetteId) {
     } catch (error) {
         content.innerHTML = `
             <div class="error-state">
-                <div class="error-message">Failed to load cassette details: ${error.message}</div>
+                <div class="error-message">Failed to load cassette details: ${escapeHtml(error.message)}</div>
                 <button class="btn btn-primary" onclick="showCassetteDetail('${cassetteId}')">Try Again</button>
             </div>
         `;
@@ -735,7 +740,7 @@ async function loadCompatibleBackbones(cassetteId) {
         container.innerHTML = html;
     } catch (error) {
         container.innerHTML = `
-            <div class="error-message">Failed to load compatible backbones: ${error.message}</div>
+            <div class="error-message">Failed to load compatible backbones: ${escapeHtml(error.message)}</div>
         `;
     }
 }
@@ -745,7 +750,8 @@ async function loadCompatibleBackbones(cassetteId) {
  */
 function escapeHtml(text) {
     const div = document.createElement('div');
-    div.textContent = text;
+    // A missing value reads as nothing, not as the word "undefined".
+    div.textContent = text == null ? '' : String(text);
     return div.innerHTML;
 }
 

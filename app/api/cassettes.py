@@ -19,6 +19,7 @@ from app.models.cassette import Cassette
 from app.models.part import Part
 from app.models.backbone import Backbone
 from app.services.authorization import require_auth, require_cassette_ownership
+from app.services import library_access
 from app.services.assembly import (
     create_cassette,
     validate_parts_for_assembly,
@@ -164,6 +165,16 @@ def list_cassettes(user):
         
         # Convert to dictionaries
         cassettes_data = [cassette.to_dict() for cassette in all_cassettes]
+
+        # And those of people who have left whom this person oversees (their lab's leads and
+        # lab admins), read-only, marked with whose they were.
+        from app.services import library_access
+        for name in sorted(library_access.overseen_archived(user)):
+            gone = User.get_by_username(name)
+            if gone is None or gone.id == user.id:
+                continue
+            for cassette in Cassette.get_by_owner(gone.id):
+                cassettes_data.append({**cassette.to_dict(), 'archived_owner': name})
         
         return jsonify({
             'cassettes': cassettes_data,
@@ -342,7 +353,11 @@ def create_new_cassette(user):
             return jsonify({
                 'error': validation['error']
             }), 400
-        
+
+        # Only parts this person sees: their chair group's, shared with it, or reference.
+        if not all(library_access.Viewer(user).sees_part(p) for p in validation['parts']):
+            return library_access.refused()
+
         # Create the cassette
         try:
             cassette = create_cassette(
@@ -659,8 +674,8 @@ def get_compatible_backbones(user, cassette, cassette_id):
         404 Not Found: Cassette not found
     """
     try:
-        # Get all backbones
-        backbones = Backbone.get_all()
+        # The backbones this person sees
+        backbones = library_access.Viewer(user).backbones(Backbone.get_all())
         
         # Find compatible backbones
         compatible = find_compatible_backbones(cassette, backbones)

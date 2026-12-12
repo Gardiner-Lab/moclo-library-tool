@@ -13,10 +13,9 @@ let searchQuery = '';
 async function initPlasmids() {
     // Set up event listeners
     document.getElementById('searchInput').addEventListener('input', handleSearch);
-    document.getElementById('refreshBtn').addEventListener('click', loadPlasmids);
-
-    // Load plasmids
+    // Load plasmids, and again when the tab comes back into view
     await loadPlasmids();
+    reloadWhenShown(() => loadPlasmids({ quiet: true }));
     
     // Auto-open plasmid detail if ?view=<id> is in the URL
     const urlParams = new URLSearchParams(window.location.search);
@@ -27,36 +26,42 @@ async function initPlasmids() {
 }
 
 /**
- * Load all plasmids
+ * Load all plasmids. Quiet (a reload behind the page, after an edit or on coming back to the tab):
+ * no spinner, and a failure leaves the list as it was. The search typed is kept either way.
  */
-async function loadPlasmids() {
+async function loadPlasmids({ quiet = false } = {}) {
     const container = document.getElementById('plasmidsContainer');
     const loadingState = document.getElementById('loadingState');
     const errorState = document.getElementById('errorState');
     const emptyState = document.getElementById('emptyState');
     
     // Show loading, hide others
-    container.style.display = 'none';
-    loadingState.style.display = 'flex';
-    errorState.style.display = 'none';
-    emptyState.style.display = 'none';
+    if (!quiet) {
+        container.style.display = 'none';
+        loadingState.style.display = 'flex';
+        errorState.style.display = 'none';
+        emptyState.style.display = 'none';
+    }
     
     try {
         const response = await apiRequest('/api/plasmids');
         allPlasmids = response.plasmids || [];
-        filteredPlasmids = [...allPlasmids];
         
         // Hide loading
         loadingState.style.display = 'none';
+        errorState.style.display = 'none';
         
         if (allPlasmids.length === 0) {
+            container.style.display = 'none';
             emptyState.style.display = 'block';
         } else {
+            emptyState.style.display = 'none';
             container.style.display = 'grid';
-            renderPlasmids();
+            applyFilter();
         }
         
     } catch (error) {
+        if (quiet) return;
         loadingState.style.display = 'none';
         errorState.style.display = 'block';
         errorState.querySelector('.error-message').textContent = `Failed to load plasmids: ${error.message}`;
@@ -91,12 +96,40 @@ function applyFilter() {
 /**
  * Render plasmids list
  */
+/**
+ * Wire the card buttons once, on the container. The cards are replaced on every search and
+ * refresh, so the listener lives on the container that survives them.
+ */
+function wirePlasmidCardActions(container) {
+    if (container.dataset.actionsWired) return;
+    container.dataset.actionsWired = '1';
+    container.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-action]');
+        if (!button || !container.contains(button)) return;
+        const card = button.closest('.plasmid-card');
+        if (!card) return;
+        const id = card.dataset.plasmidId;
+        switch (button.dataset.action) {
+            case 'view':
+                viewPlasmid(id);
+                break;
+            case 'delete':
+                deletePlasmid(id, card.dataset.plasmidName || '');
+                break;
+            case 'export':
+                exportPlasmid(id, button.dataset.format);
+                break;
+        }
+    });
+}
+
 function renderPlasmids() {
     const container = document.getElementById('plasmidsContainer');
     const emptyState = document.getElementById('emptyState');
-    
+
+    wirePlasmidCardActions(container);
     container.innerHTML = '';
-    
+
     if (filteredPlasmids.length === 0) {
         container.style.display = 'none';
         emptyState.style.display = 'block';
@@ -170,11 +203,23 @@ function createPlasmidCard(plasmid) {
     const cassettesText = plasmid.cassette_count === 1 ? '1 cassette' : `${plasmid.cassette_count} cassettes`;
     const featureLabels = getPlasmidFeatureLabels(plasmid);
     
+    // A card is a glance, not the full annotation. One construct here carries 29 interesting
+    // features, and listing them all made that card half again as tall as its neighbours and
+    // buried the buttons under a wall of pills. The whole list is in the detail view, where it
+    // is folded, so the card shows the first few and says how many more there are.
+    const FEATURES_ON_CARD = 8;
     let featuresHtml = '';
     if (featureLabels.length > 0) {
+        const shown = featureLabels.slice(0, FEATURES_ON_CARD);
+        const hidden = featureLabels.length - shown.length;
         featuresHtml = `
             <div class="plasmid-features">
-                ${featureLabels.map(label => `<span class="feature-label">${escapeHtml(label)}</span>`).join('')}
+                ${shown.map(label => `<span class="feature-label">${escapeHtml(label)}</span>`).join('')}
+                ${hidden > 0
+                    ? `<span class="feature-label feature-label-more"
+                             title="${escapeHtml(featureLabels.length)} features in all; open the plasmid to see them">`
+                      + `+${escapeHtml(hidden)} more</span>`
+                    : ''}
             </div>
         `;
     }
@@ -184,48 +229,50 @@ function createPlasmidCard(plasmid) {
             <h3>${escapeHtml(plasmid.name)}</h3>
             <div class="plasmid-card-badges">
                 <span class="badge badge-success">${cassettesText}</span>
-                <span class="badge badge-secondary">${plasmid.size} bp</span>
+                <span class="badge badge-secondary">${escapeHtml(plasmid.size)} bp</span>
             </div>
         </div>
         <div class="plasmid-card-body">
             ${featuresHtml}
             <div class="plasmid-meta">
                 <div class="meta-item">
-                    <span class="meta-label">Created:</span>
-                    <span class="meta-value">${formatDate(plasmid.created_at)}</span>
+                    <span class="meta-label">Created</span>
+                    <span class="meta-value">${escapeHtml(formatDate(plasmid.created_at))}</span>
                 </div>
                 ${plasmid.metadata && plasmid.metadata.assembly_method ? `
                 <div class="meta-item">
-                    <span class="meta-label">Method:</span>
-                    <span class="meta-value">${plasmid.metadata.assembly_method}</span>
+                    <span class="meta-label">Method</span>
+                    <span class="meta-value">${escapeHtml(plasmid.metadata.assembly_method)}</span>
                 </div>
                 ` : ''}
             </div>
         </div>
         <div class="plasmid-card-actions">
-            <button class="btn btn-sm btn-primary" onclick="viewPlasmid('${plasmid.id}')">
-                View Details
-            </button>
-            <div class="btn-group">
-                <button class="btn btn-sm btn-secondary" onclick="exportPlasmid('${plasmid.id}', 'genbank')">
-                    GenBank
+            <div class="card-actions-main">
+                <button class="btn btn-sm btn-primary" data-action="view">
+                    View Details
                 </button>
-                <button class="btn btn-sm btn-secondary" onclick="exportPlasmid('${plasmid.id}', 'snapgene')">
-                    SnapGene
-                </button>
-                <button class="btn btn-sm btn-secondary" onclick="exportPlasmid('${plasmid.id}', 'fasta')">
-                    FASTA
-                </button>
-                <button class="btn btn-sm btn-secondary" onclick="exportPlasmid('${plasmid.id}', 'image')">
-                    Image
+                <button class="btn btn-sm btn-quiet-danger" data-action="delete">
+                    Delete
                 </button>
             </div>
-            <button class="btn btn-sm btn-danger" onclick="deletePlasmid('${plasmid.id}', '${plasmid.name}')">
-                Delete
-            </button>
+            <div class="card-downloads">
+                <span class="downloads-label">Download</span>
+                <button class="btn-download" data-action="export" data-format="genbank" title="Download as GenBank">GenBank</button>
+                <button class="btn-download" data-action="export" data-format="snapgene" title="Download as SnapGene (.dna)">SnapGene</button>
+                <button class="btn-download" data-action="export" data-format="fasta" title="Download as FASTA">FASTA</button>
+                <button class="btn-download" data-action="export" data-format="image" title="Download the map as a PNG image">Image</button>
+            </div>
         </div>
     `;
-    
+
+    // Carried as data and read by the delegated listener on the container, rather than pasted
+    // into an onclick="" as a JavaScript string literal: escapeHtml turns an apostrophe into
+    // &#39;, which the attribute decodes back to ' before the script is parsed, so a plasmid
+    // called "Mary's construct" broke its own buttons and a crafted name ran as script.
+    card.dataset.plasmidId = plasmid.id;
+    card.dataset.plasmidName = plasmid.name == null ? '' : plasmid.name;
+
     return card;
 }
 
@@ -260,7 +307,7 @@ function showPlasmidModal(plasmid) {
             <div class="detail-grid">
                 <div class="detail-item">
                     <span class="detail-label">Size:</span>
-                    <span class="detail-value">${plasmid.size} bp</span>
+                    <span class="detail-value">${escapeHtml(plasmid.size)} bp</span>
                 </div>
                 <div class="detail-item">
                     <span class="detail-label">Cassettes:</span>
@@ -316,7 +363,7 @@ function showPlasmidModal(plasmid) {
         `;
     }
 
-    // The map, drawn as the Plasmid Editor draws it; filled in once loaded.
+    // The map, drawn as the Sequence Editor draws it; filled in once loaded.
     html += `
         <div class="detail-section">
             <h3>Map</h3>
@@ -365,9 +412,12 @@ function showPlasmidModal(plasmid) {
     
     // Features
     if (plasmid.features && plasmid.features.length > 0) {
+        // A plasmid carries dozens of annotations. They are folded away unless there are only a
+        // few, so the sections after them are reachable without scrolling past the whole list.
         html += `
             <div class="detail-section">
-                <h3>Features (${plasmid.features.length})</h3>
+                <details class="feature-fold"${plasmid.features.length <= 8 ? ' open' : ''}>
+                    <summary><h3>Features <span class="fold-count">${plasmid.features.length}</span></h3></summary>
                 <div class="features-list">
         `;
         
@@ -384,6 +434,7 @@ function showPlasmidModal(plasmid) {
         
         html += `
                 </div>
+                </details>
             </div>
         `;
     }
@@ -412,7 +463,7 @@ function showPlasmidModal(plasmid) {
         </div>
     ` + html;
 
-    // Edit metadata — shown to the owner, an admin, or a shared user.
+    // Edit metadata — shown to the owner, or a user it is shared with.
     if (plasmid.can_edit) {
         html += `
             <div class="detail-section">
@@ -422,13 +473,13 @@ function showPlasmidModal(plasmid) {
         `;
     }
 
-    // Manage access — admins only. Lets an admin grant/revoke edit access.
-    if (plasmid.viewer_is_admin) {
+    // Manage access — a lab admin of the owner's lab grants/revokes edit access.
+    if (plasmid.can_manage_access) {
         html += `
             <div class="detail-section">
                 <h3>Manage Access</h3>
                 <div class="text-muted" style="margin-bottom:0.5rem;">
-                    Owner and admins always have access. Add users below to let
+                    The owner always has access. Add users below to let
                     them edit this plasmid's metadata.
                 </div>
                 <div class="export-buttons" style="margin-bottom:0.5rem;">
@@ -445,7 +496,7 @@ function showPlasmidModal(plasmid) {
     detailsElement.innerHTML = html;
     modal.style.display = 'block';
 
-    if (plasmid.viewer_is_admin) {
+    if (plasmid.can_manage_access) {
         loadPlasmidShares(plasmid.id);
     }
     loadPlasmidTranslation(plasmid.id);
@@ -453,7 +504,7 @@ function showPlasmidModal(plasmid) {
 }
 
 /**
- * The plasmid's map, as the Plasmid Editor draws it, put in the page (not an
+ * The plasmid's map, as the Sequence Editor draws it, put in the page (not an
  * <img>) so hovering a feature or site names it.
  */
 async function loadPlasmidMap(plasmidId) {
@@ -539,13 +590,15 @@ async function savePlasmidMetadata(plasmidId) {
             // get_plasmid adds permission hints; re-fetch to keep them.
             await viewPlasmid(plasmidId);
         }
+        // And the card behind it, so a new name shows there too.
+        loadPlasmids({ quiet: true });
     } catch (error) {
         showFlashMessage(`Failed to save: ${error.message}`, 'error');
     }
 }
 
 /**
- * Load and render the share list for an admin (Manage Access).
+ * Load and render the share list for a lab admin (Manage Access).
  */
 async function loadPlasmidShares(plasmidId) {
     const container = document.getElementById('plasmidShareList');
@@ -576,7 +629,7 @@ async function loadPlasmidShares(plasmidId) {
 }
 
 /**
- * Admin: grant a user edit access to a plasmid.
+ * Lab admin: grant a user edit access to a plasmid.
  */
 async function addPlasmidShare(plasmidId) {
     const input = document.getElementById('plasmidShareUsername');
@@ -600,7 +653,7 @@ async function addPlasmidShare(plasmidId) {
 }
 
 /**
- * Admin: revoke a user's edit access to a plasmid.
+ * Lab admin: revoke a user's edit access to a plasmid.
  */
 async function removePlasmidShare(plasmidId, userId) {
     try {
@@ -858,7 +911,8 @@ function sendStrategyToCalculator(plasmidId) {
  */
 function escapeHtml(text) {
     const div = document.createElement('div');
-    div.textContent = text;
+    // A missing value reads as nothing, not as the word "undefined".
+    div.textContent = text == null ? '' : String(text);
     return div.innerHTML;
 }
 
@@ -906,10 +960,31 @@ async function exportPlasmid(plasmidId, format) {
  * Delete plasmid
  */
 async function deletePlasmid(plasmidId, plasmidName) {
-    if (!confirm(`Are you sure you want to delete "${plasmidName}"? This action cannot be undone.`)) {
+    // Parts cut from this plasmid name it by id, so deleting it leaves them pointing at
+    // nothing. Say which parts those are before anything is deleted. Their size is copied
+    // onto them as it goes, so the reaction calculator keeps working.
+    let warning = '';
+    try {
+        const { parts = [] } = await apiRequest(`/api/plasmids/${plasmidId}/dependents`);
+        if (parts.length) {
+            const named = parts.slice(0, 5).map(p => `  • ${p.name}`).join('\n');
+            const rest = parts.length > 5 ? `\n  …and ${parts.length - 5} more` : '';
+            const many = parts.length > 1;
+            warning = `\n\n${parts.length} part${many ? 's were' : ' was'} cut from this plasmid:\n`
+                + `${named}${rest}\n\n`
+                + `${many ? 'They will stay' : 'It will stay'} in the parts library, but will no longer `
+                + `link to a plasmid. ${many ? 'Their sizes are' : 'Its size is'} kept, `
+                + `so reaction calculations stay right.`;
+        }
+    } catch (error) {
+        // Asking failed: still allow the delete, but do not claim there is nothing depending on it.
+        warning = '\n\nCould not check which parts were cut from this plasmid.';
+    }
+
+    if (!confirm(`Are you sure you want to delete "${plasmidName}"? This action cannot be undone.${warning}`)) {
         return;
     }
-    
+
     try {
         await apiRequest(`/api/plasmids/${plasmidId}`, {
             method: 'DELETE'

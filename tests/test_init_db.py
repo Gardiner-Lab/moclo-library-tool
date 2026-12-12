@@ -167,7 +167,7 @@ class TestDatabaseInitialization:
                 {
                     'name': 'TestPart1',
                     'part_type': 'Coding',
-                    'sequence': 'ATCGATCGATCG',
+                    'sequence': 'ATCGATCGATCGGCTA',
                     'overhang_5prime': 'ATCG',
                     'overhang_3prime': 'GCTA',
                     'lab_source': 'Test Lab',
@@ -199,7 +199,7 @@ class TestDatabaseInitialization:
             part = parts[0]
             assert part.name == 'TestPart1'
             assert part.part_type == 'Coding'
-            assert part.sequence == 'ATCGATCGATCG'
+            assert part.sequence == 'ATCGATCGATCGGCTA'
         finally:
             # Reset global instance
             import app.models.database as db_module

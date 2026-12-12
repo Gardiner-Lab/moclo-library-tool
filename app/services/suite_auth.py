@@ -64,8 +64,12 @@ MANIFEST = {
          'src': '/dashboard?embed=1&tab=parts'},
         {'id': 'moclo-saved', 'title': 'Saved constructs', 'icon': '⭐', 'glyph': 'cassette', 'section': 'me',
          'src': '/dashboard?embed=1&tab=saved'},
+        {'id': 'moclo-sharing', 'title': 'MoClo sharing', 'icon': '🤝', 'glyph': 'library', 'section': 'me',
+         'src': '/dashboard?embed=1&tab=sharing'},
+        # Curating the library is a lab admin's, for their own labs; an administrator, as such, has
+        # no part in it (library_access.curates).
         {'id': 'moclo-library', 'title': 'MoClo library', 'icon': '🧬', 'glyph': 'library', 'section': 'admin',
-         'roles': ['admin'], 'src': '/admin?embed=1&tab=parts'},
+         'roles': ['lab_admin'], 'src': '/admin?embed=1&tab=parts'},
     ],
 }
 

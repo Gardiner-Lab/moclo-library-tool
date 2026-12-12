@@ -16,6 +16,7 @@ from app.services.validation import (
     validate_part_for_upload, restriction_site_notice, ValidationError
 )
 from app.services.compatibility import find_compatible_parts
+from app.services import library_access
 from functools import wraps
 from typing import Callable, Any
 
@@ -102,9 +103,14 @@ def list_parts():
         else:
             # Get all parts
             parts = Part.get_all()
-        
+
+        # Only the person's chair group's parts, those shared with it, and reference parts.
+        viewer = library_access.current_viewer()
+        parts = viewer.parts(parts)
+
         # Convert to dictionaries
-        parts_data = [part.to_dict() for part in parts]
+        parts_data = [dict(part.to_dict(), reference=viewer.is_reference('part', part.id, part.contributor))
+                      for part in parts]
         
         return jsonify({
             'parts': parts_data,
@@ -155,8 +161,12 @@ def get_part(part_id: str):
             return jsonify({
                 'error': f'Part {part_id} not found'
             }), 404
-        
-        return jsonify(part.to_dict()), 200
+        viewer = library_access.current_viewer()
+        if not viewer.sees_part(part):
+            return library_access.refused()
+
+        return jsonify(dict(part.to_dict(),
+                            reference=viewer.is_reference('part', part.id, part.contributor))), 200
         
     except Exception as e:
         return jsonify({
@@ -183,7 +193,8 @@ def upload_part():
                 "overhang_5prime": "string",
                 "overhang_3prime": "string",
                 "lab_source": "string",
-                "description": "string" (optional)
+                "description": "string" (optional),
+                "level": "string" (optional) — "0", "1" or "2"
             }
     
     For GenBank upload:
@@ -308,9 +319,13 @@ def _handle_json_upload():
         overhang_3prime=overhang_3prime,
         lab_source=lab_source,
         contributor=contributor,
-        description=description
+        description=description,
+        # The level was read and validated above but never stored, so a part added by hand
+        # never had one: it could not be found by the level filter, nor offered as a Level 1
+        # part in the CRISPR designer.
+        level=level
     )
-    
+
     resp = {
         'part': part.to_dict(),
         'message': 'Part uploaded successfully',
@@ -366,7 +381,10 @@ def _handle_genbank_upload():
         part_data = parse_part_genbank(file_content, preferred_enzyme=preferred_enzyme)
     except PartGenBankError as e:
         return jsonify({
-            'error': f'GenBank parsing error: {str(e)}'
+            # These messages already say what is wrong with the file and what to
+            # do about it; a "parsing error" prefix would suggest the file is
+            # malformed GenBank, which is usually not what stopped the upload.
+            'error': str(e)
         }), 400
     
     # Get optional form fields (can override auto-detected values)
@@ -606,9 +624,12 @@ def get_compatible_parts(part_id: str):
             return jsonify({
                 'error': f'Part {part_id} not found'
             }), 404
-        
-        # Get all parts
-        all_parts = Part.get_all()
+        viewer = library_access.current_viewer()
+        if not viewer.sees_part(target_part):
+            return library_access.refused()
+
+        # The parts this person sees
+        all_parts = viewer.parts(Part.get_all())
         
         # Find compatible parts
         compatible = find_compatible_parts(target_part, all_parts)
@@ -683,6 +704,8 @@ def get_part_translation(part_id: str):
             'error': 'Not found',
             'message': f'Part {part_id} not found'
         }), 404
+    if not library_access.current_viewer().sees_part(part):
+        return library_access.refused()
 
     try:
         translation = _analyze_part_translation(part)
@@ -731,7 +754,9 @@ def download_part_genbank(part_id: str):
                 'error': 'Not found',
                 'message': f'Part {part_id} not found'
             }), 404
-        
+        if not library_access.current_viewer().sees_part(part):
+            return library_access.refused()
+
         # Generate GenBank content
         genbank_content = export_part_genbank(part_id)
         
@@ -801,10 +826,10 @@ def update_part(part_id: str):
                 'message': f'Part {part_id} not found'
             }), 404
         
-        # Check if user is the contributor or an admin
+        # Only the contributor edits a part here (being an administrator grants
+        # nothing; a lab admin curates their lab's on the MoClo library page)
         username = session.get('username')
-        is_admin = session.get('is_admin', False)
-        if part.contributor != username and not is_admin:
+        if part.contributor != username:
             return jsonify({
                 'error': 'Forbidden',
                 'message': 'You can only edit parts you have uploaded'

@@ -423,3 +423,76 @@ class TestHelperFunctions:
         assert is_valid_overhang("ATCGA") is False  # Too long
         assert is_valid_overhang("ATCX") is False  # Invalid character
         assert is_valid_overhang("") is False
+
+
+# --- A part's sequence has to carry its own overhangs -------------------------
+# The rule existed in validate_part_for_upload, which only the upload path runs,
+# so assembly could write a part whose sequence and declared overhangs described
+# different pieces of DNA: a whole Level 1 plasmid stored under the overhangs of
+# the 2.4 kb unit a BpiI digest releases from it. Every compatibility check reads
+# the declared overhangs, and assemble_parts() drops the shared scar by slicing
+# sequence[4:], so such a part chains "correctly" and is spliced in four bases
+# short, carrying its backbone and both recognition sites into the product.
+
+class TestSequenceCarriesItsOverhangs:
+    """Tests for check_sequence_carries_its_overhangs and the Part.create door."""
+
+    def test_a_matching_sequence_passes(self):
+        from app.services.validation import check_sequence_carries_its_overhangs
+        check_sequence_carries_its_overhangs('AATGATCGGCTT', 'AATG', 'GCTT')
+
+    def test_a_sequence_that_does_not_start_with_its_overhang_is_refused(self):
+        from app.services.validation import check_sequence_carries_its_overhangs
+        with pytest.raises(ValidationError, match="must start with the 5' overhang 'AATG'"):
+            check_sequence_carries_its_overhangs('GTGGATCGGCTT', 'AATG', 'GCTT')
+
+    def test_a_sequence_that_does_not_end_with_its_overhang_is_refused(self):
+        from app.services.validation import check_sequence_carries_its_overhangs
+        with pytest.raises(ValidationError, match="must end with the 3' overhang 'GCTT'"):
+            check_sequence_carries_its_overhangs('AATGATCGCAGA', 'AATG', 'GCTT')
+
+    def test_the_library_refuses_one_however_it_is_created(self, temp_db):
+        """
+        Not only on upload: assembly creates parts of its own, and that is where
+        the whole-plasmid Level 1 unit came from.
+        """
+        from app.models.part import Part
+        from app.models.user import User
+        User.create(username='pa', password='password123')
+        with pytest.raises(ValueError, match="must start with its 5' overhang"):
+            Part.create(name='whole plasmid', part_type='Coding',
+                        sequence='GTGG' + 'ATCGATCGAT' * 4 + 'CAGA',
+                        overhang_5prime='GTAA', overhang_3prime='TAGT',
+                        lab_source='Lab', contributor='pa')
+
+
+# --- Which enzyme may not cut a part -----------------------------------------
+# The internal-site check was skipped for Level 1+ parts, on the grounds that
+# they "are expected to contain BpiI sites for Level 2 assembly". They are not: a
+# released Level 1 unit carries no recognition site at all, only its two 4 bp
+# fusion overhangs. The two BpiI sites belong to the plasmid it is released FROM.
+
+class TestInternalSitesByLevel:
+    """Tests for the enzymes each level's parts must be clean for."""
+
+    def _part_kwargs(self, sequence, level):
+        return dict(name='p', part_type='Coding', sequence=sequence,
+                    overhang_5prime=sequence[:4], overhang_3prime=sequence[-4:],
+                    lab_source='Lab', contributor='pa', level=level,
+                    valid_part_types=['Coding'], check_duplicates=False)
+
+    def test_a_level_1_unit_with_a_bpii_site_is_refused(self, temp_db):
+        seq = 'TGCC' + 'ATCGATCGAT' + 'GAAGAC' + 'ATCGATCGAT' + 'GCAA'
+        with pytest.raises(ValidationError, match='BpiI restriction site'):
+            validate_part_for_upload(**self._part_kwargs(seq, '1'))
+
+    def test_a_level_1_unit_with_a_bsai_site_is_allowed(self, temp_db):
+        """BsaI has already done its work; it does not touch a Level 2 reaction."""
+        seq = 'TGCC' + 'ATCGATCGAT' + 'GGTCTC' + 'ATCGATCGAT' + 'GCAA'
+        validate_part_for_upload(**self._part_kwargs(seq, '1'))
+
+    def test_a_level_0_part_must_be_clean_for_both(self, temp_db):
+        for site in ('GGTCTC', 'GAAGAC'):
+            seq = 'AATG' + 'ATCGATCGAT' + site + 'ATCGATCGAT' + 'GCTT'
+            with pytest.raises(ValidationError, match='restriction site'):
+                validate_part_for_upload(**self._part_kwargs(seq, '0'))

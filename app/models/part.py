@@ -20,6 +20,15 @@ def _rc(seq: str) -> str:
     return ''.join(_COMPLEMENT.get(b, b) for b in reversed(seq.upper()))
 
 
+import re as _re
+
+# A plasmid_id that looks like this is an internal record id, not a name a
+# person would recognise.
+_UUID_RE = _re.compile(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-'
+    r'[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
+
+
 class Part:
     """Part model representing a DNA sequence element in the MoClo library."""
     
@@ -120,7 +129,83 @@ class Part:
         self.ori_agro = ori_agro
         self.primer_for_seq = primer_for_seq
         self.features = features
-    
+
+    def _plasmid_size(self):
+        """
+        Both halves of the answer at once, from the one place that knows the
+        rule (`services/plasmid_size.py`). The size and whether it is real are
+        returned together so a caller cannot take the number and forget the
+        caveat — which is the whole failure this guards against.
+        """
+        from app.services.plasmid_size import plasmid_size as _resolve
+        return _resolve(self, self._linked_plasmid_size())
+
+    def plasmid_size_is_recorded(self) -> bool:
+        """
+        Whether `plasmid_size()` is a size this library actually holds, rather
+        than the approximation it falls back on.
+
+        The screen has to say which: an approximated size presented as fact is
+        how a 141 bp guide module came to be read as a 2.6 kb plasmid. The
+        reaction calculator still wants the approximation, so the number and
+        whether it is real are answered separately.
+        """
+        return self._plasmid_size().recorded
+
+    def plasmid_source_name(self) -> Optional[str]:
+        """
+        What to CALL the plasmid this part is supplied in.
+
+        `plasmid_id` holds two different kinds of thing: a readable vector name
+        for an uploaded part ("pFH113"), and a FinalPlasmid's uuid for one this
+        app assembled. Printing it raw put
+        "b4652738-3e3a-4637-9457-924038b21830" on screen next to the plasmid
+        size, which tells a person nothing. Resolve the uuid to the plasmid's
+        name; leave a readable id alone; say nothing rather than show an id
+        that names nothing to a reader.
+        """
+        pid = (self.plasmid_id or '').strip()
+        if not pid:
+            return None
+        if not _UUID_RE.match(pid):
+            return pid
+        try:
+            from app.models.final_plasmid import FinalPlasmid
+            linked = FinalPlasmid.get_by_id(pid)
+            if linked is not None and getattr(linked, 'name', None):
+                return linked.name
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
+    def _linked_plasmid_size(self) -> Optional[int]:
+        """The real length of the plasmid this part links to, if it has one."""
+        if not self.plasmid_id:
+            return None
+        try:
+            from app.models.final_plasmid import FinalPlasmid
+            linked = FinalPlasmid.get_by_id(self.plasmid_id)
+            if linked is not None and linked.size:
+                return int(linked.size)
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
+    def plasmid_size(self) -> Optional[int]:
+        """
+        Size in bp of the WHOLE plasmid this part is supplied in — what the
+        reaction calculator needs, because you pipette the circular plasmid and
+        1 mol of plasmid is 1 mol of insert.
+
+        The part's own `size` is used when it has one. Parts assembled by this
+        app instead link to the plasmid they live in, whose real length beats
+        any guess (parts made before `size` was recorded have none, so this
+        repairs them). Failing both, the insert is approximated as itself plus a
+        typical MoClo backbone — ask `plasmid_size_is_recorded()` before showing
+        the number as though the library knew it.
+        """
+        return self._plasmid_size().size
+
     def to_dict(self) -> Dict[str, Any]:
         """
         Convert part to dictionary representation.
@@ -139,7 +224,20 @@ class Part:
             'contributor': self.contributor,
             'upload_date': self.upload_date,
             'description': self.description,
-            'length': len(self.sequence)
+            'length': len(self.sequence),
+            # Two sizes, each named for what it is, because one bare "size" was
+            # read as whichever the reader expected and the two differ by a lot:
+            # a 141 bp guide module is supplied in a 1,979 bp vector.
+            #   part_size    the DNA this record describes — the fragment its
+            #                enzyme releases, overhangs included
+            #   plasmid_size the circular plasmid it is supplied in, which is
+            #                what you pipette, and what the reaction calculator
+            #                and a downstream test digest need
+            # `length` and `size` are served unchanged for existing callers.
+            'part_size': len(self.sequence),
+            'plasmid_size': self.plasmid_size(),
+            'plasmid_size_recorded': self.plasmid_size_is_recorded(),
+            'plasmid_source_name': self.plasmid_source_name(),
         }
         
         # Add extended metadata if present
@@ -276,8 +374,8 @@ class Part:
                 (part_id,)
             )
             row = cursor.fetchone()
-            
-            return Part._from_row(row)
+
+        return Part._from_row(row)
     
     @staticmethod
     def get_by_id(part_id: str) -> Optional['Part']:
@@ -681,7 +779,30 @@ class Part:
         
         if not Part._is_valid_overhang(overhang_3prime):
             raise ValueError("3' overhang must be exactly 4 DNA bases (A, T, C, G)")
-        
+
+        # The sequence must carry its own overhangs: a part begins with its 5'
+        # fusion site and ends with its 3'. Assembly joins two parts by slicing
+        # sequence[4:] to drop the shared scar, and every compatibility check
+        # reads the declared overhangs rather than the sequence — so a part whose
+        # ends are not its overhangs is spliced in four bases short, at a junction
+        # nothing ever verified, and the error surfaces as a construct that still
+        # cuts with the assembly enzyme. Checked HERE, on the way into the
+        # database, so that assembly (which creates parts of its own, bypassing
+        # the upload validator) cannot store one either.
+        # The services' richer-worded copy of this rule is
+        # validation.check_sequence_carries_its_overhangs.
+        if sequence[:4].upper() != overhang_5prime.upper():
+            raise ValueError(
+                f"Part sequence must start with its 5' overhang "
+                f"'{overhang_5prime.upper()}' (it starts with '{sequence[:4].upper()}'). "
+                f"MoClo part sequences include their own overhangs."
+            )
+        if sequence[-4:].upper() != overhang_3prime.upper():
+            raise ValueError(
+                f"Part sequence must end with its 3' overhang "
+                f"'{overhang_3prime.upper()}' (it ends with '{sequence[-4:].upper()}')."
+            )
+
         # Validate lab source
         if not lab_source or not lab_source.strip():
             raise ValueError("Lab source cannot be empty")

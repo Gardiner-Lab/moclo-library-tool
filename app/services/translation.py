@@ -360,7 +360,40 @@ def analyze_coding_sequence(sequence: str, part_boundaries: List[Dict[str, Any]]
     # Convert to absolute position in full sequence
     start_pos = search_start + start_pos_in_search
     result['start_codon_pos'] = start_pos
-    
+
+    # What the ribosome meets on the way to that start codon. Read here rather
+    # than in any part, because a fusion scar can create an upstream ATG that
+    # exists in neither part alone and appears for the first time in the
+    # assembled sequence.
+    try:
+        from app.services.initiation import (
+            context_warnings, initiation_context, junctions_of, upstream_atgs,
+            warnings_for as upstream_warnings,
+        )
+        found = upstream_atgs(sequence, start_pos, part_boundaries)
+        result['upstream'] = found
+        result['warnings'].extend(upstream_warnings(found))
+
+        # How strong this start codon's context is, against real plant starts.
+        scored = initiation_context(sequence, start_pos)
+        result['initiation_context'] = scored
+        result['warnings'].extend(context_warnings(scored))
+
+        # Splice sites nobody meant to put there. A pair that removes a
+        # multiple of three leaves a protein that still runs near the right
+        # size, so nothing downstream of the bench would show it.
+        from app.services.cryptic_splice import (
+            cryptic_pairs, warnings_for as splice_warnings,
+        )
+        cryptic = cryptic_pairs(
+            sequence, start_pos, result.get('coding_region_end'),
+            junctions_of(part_boundaries))
+        result['cryptic_splice'] = cryptic
+        result['warnings'].extend(splice_warnings(cryptic))
+    except Exception:  # noqa: BLE001 - a screen must not break the translation
+        import logging
+        logging.getLogger(__name__).exception('pre-mRNA screens failed')
+
     # Check if start codon is in frame
     # Calculate offset from coding start
     offset_from_coding_start = start_pos - coding_start

@@ -14,6 +14,7 @@ from flask import Blueprint, request, jsonify
 from app.models.backbone import Backbone
 from app.models.cassette import Cassette
 from app.services.authorization import require_auth
+from app.services import library_access
 from app.services.genbank_parser import (
     parse_genbank_file,
     validate_genbank_content,
@@ -171,8 +172,20 @@ def upload_backbone(user):
             _o3 = (_s0.get('expected_overhang_3prime') or _s0.get('overhang_3prime') or '').upper()
             _POS = {('TGCC', 'GCAA'), ('GCAA', 'ACTA'), ('ACTA', 'TTAC'), ('TTAC', 'CAGA'),
                     ('CAGA', 'TGTG'), ('TGTG', 'GAGC'), ('GAGC', 'TGCC')}
-            looks_like_endlinker = 'GGGA' in (_o5, _o3)
-            looks_like_dummy = (_o5, _o3) in _POS
+            # What the two sites cut out tells a filler from an acceptor, and the
+            # overhangs alone cannot. A Level 2 acceptor's slot runs from the
+            # first position to the ring close, so pAGM4673 presents TGCC/GGGA —
+            # the same pair as end-linker 7, and the overhang test refused the
+            # commonest backbone in the kit with no way through the page. But a
+            # dummy or end-linker carries only its 23-34 bp of fusion sequence
+            # between the sites, where an acceptor carries a dropout of hundreds
+            # to thousands of bases (lacZ in pAGM4673: 4.2 kb).
+            _excised = _s0.get('insertion_length')
+            if _excised is None:
+                _excised = (_s0.get('excise_end') or 0) - (_s0.get('excise_start') or 0)
+            _is_small = 0 < _excised < 200
+            looks_like_endlinker = _is_small and 'GGGA' in (_o5, _o3)
+            looks_like_dummy = _is_small and (_o5, _o3) in _POS
             if looks_like_endlinker or looks_like_dummy:
                 role = 'end-linker' if looks_like_endlinker else 'dummy'
                 return jsonify({
@@ -289,16 +302,19 @@ def list_backbones(user):
             # Get only user's backbones
             backbones = Backbone.get_by_owner(user.id)
         else:
-            # Get all backbones (user's + system backbones)
+            # Their chair group's backbones, those shared with it, and reference ones
             backbones = Backbone.get_all()
-        
+        viewer = library_access.Viewer(user)
+        backbones = viewer.backbones(backbones)
+
         # Check if full sequence should be included
         include_sequence = request.args.get('include_sequence', 'false').lower() == 'true'
-        
+
         # Convert to dictionaries
         backbones_data = []
         for backbone in backbones:
             data = backbone.to_dict()
+            data['reference'] = viewer.is_reference('backbone', backbone.id, backbone.owner_id)
             
             # Remove sequence if not requested (can be large)
             if not include_sequence:
@@ -356,6 +372,8 @@ def get_backbone(user, backbone_id):
                 'error': 'Not found',
                 'message': f'Backbone {backbone_id} not found'
             }), 404
+        if not library_access.Viewer(user).sees_backbone(backbone):
+            return library_access.refused()
         
         # Allow access to own backbones and system backbones
         # (System backbones are shared reference backbones)
@@ -397,6 +415,8 @@ def delete_backbone(user, backbone_id):
                 'error': 'Not found',
                 'message': f'Backbone {backbone_id} not found'
             }), 404
+        if not library_access.Viewer(user).sees_backbone(backbone):
+            return library_access.refused()
         
         # Check if this is a system backbone
         from app.models.user import User
@@ -480,6 +500,8 @@ def update_backbone(user, backbone_id):
                 'error': 'Not found',
                 'message': f'Backbone {backbone_id} not found'
             }), 404
+        if not library_access.Viewer(user).sees_backbone(backbone):
+            return library_access.refused()
         
         # Check ownership
         if backbone.owner_id != user.id:
@@ -614,6 +636,8 @@ def get_restriction_sites(user, backbone_id):
                 'error': 'Not found',
                 'message': f'Backbone {backbone_id} not found'
             }), 404
+        if not library_access.Viewer(user).sees_backbone(backbone):
+            return library_access.refused()
         
         # Allow access to system backbones
         
@@ -680,6 +704,8 @@ def get_compatible_cassettes(user, backbone_id):
                 'error': 'Not found',
                 'message': f'Backbone {backbone_id} not found'
             }), 404
+        if not library_access.Viewer(user).sees_backbone(backbone):
+            return library_access.refused()
         
         # Allow access to system backbones
         
@@ -756,6 +782,8 @@ def download_backbone_genbank(user, backbone_id):
                 'error': 'Not found',
                 'message': f'Backbone {backbone_id} not found'
             }), 404
+        if not library_access.Viewer(user).sees_backbone(backbone):
+            return library_access.refused()
         
         # Generate GenBank content
         genbank_content = export_backbone_genbank(backbone_id)

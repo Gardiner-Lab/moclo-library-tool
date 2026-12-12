@@ -1,16 +1,30 @@
 """
-Admin API endpoints.
+The MoClo library page's API, and (outside the suite) its accounts.
 
-Provides full CRUD management for users, parts, cassettes, backbones,
-and plasmids. All endpoints require admin privileges.
+Two kinds of thing live here, kept apart:
+
+* Accounts (/users): creating and deleting them, setting passwords, making
+  someone an administrator. The administrator's, and only theirs; inside the
+  suite they are managed on its dashboard instead. These routes show accounts
+  only (username, administrator or not, when made), nothing of anyone's work.
+
+* Curating the library (/parts, /backbones, /plasmids and their sharing, and the
+  upkeep jobs): a lab admin's, for the records of their own labs' members, and
+  (any lab admin) for records whose owner is in no lab, such as the toolkit's.
+  Being the suite's administrator grants none of it: inside the suite an
+  administrator is an ordinary account in the library. Outside the suite (or in
+  one without labs) there are no lab admins, and the administrator does it, as
+  before. See library_access.curates() and manages().
+
+Transcription units (cassettes) are their owner's alone and are not listed here.
 """
 
 from flask import Blueprint, jsonify, request
 from app.models.user import User
 from app.models.part import Part
-from app.models.cassette import Cassette
 from app.models.backbone import Backbone
 from app.models.final_plasmid import FinalPlasmid
+from app.services import library_access
 from app.services.authorization import require_auth
 from app.models.database import get_connection
 import json
@@ -39,6 +53,27 @@ def require_admin(f):
         return f(user, *args, **kwargs)
 
     return decorated
+
+
+def require_curator(f):
+    """Decorator: the caller curates the library (a lab admin; outside the suite, the administrator)."""
+    from functools import wraps
+
+    @wraps(f)
+    @require_auth
+    def decorated(user, *args, **kwargs):
+        if not library_access.curates(user):
+            return jsonify({'error': 'Only a lab admin curates the MoClo library'}), 403
+        return f(user, *args, **kwargs)
+
+    return decorated
+
+
+NOT_YOUR_LAB = "This belongs to a lab you are not the lab admin of"
+
+
+def _not_yours():
+    return jsonify({'error': NOT_YOUR_LAB}), 403
 
 
 # ── Users ──────────────────────────────────────────────────────────────────
@@ -108,18 +143,23 @@ def delete_user(user, user_id):
 # ── Parts ──────────────────────────────────────────────────────────────────
 
 @admin_bp.route('/parts', methods=['GET'])
-@require_admin
+@require_curator
 def list_parts(user):
-    parts = Part.get_all()
-    return jsonify({'parts': [p.to_dict() for p in parts], 'count': len(parts)}), 200
+    curator = library_access.Curator(user)
+    parts = [p for p in Part.get_all() if curator.manages(p.contributor)]
+    refs = library_access.reference_ids('part')
+    return jsonify({'parts': [dict(p.to_dict(), reference=(p.contributor == library_access.SYSTEM or p.id in refs))
+                              for p in parts], 'count': len(parts)}), 200
 
 
 @admin_bp.route('/parts/<part_id>', methods=['PUT'])
-@require_admin
+@require_curator
 def update_part(user, part_id):
     part = Part.get_by_id(part_id)
     if not part:
         return jsonify({'error': 'Part not found'}), 404
+    if not library_access.manages(user, part.contributor):
+        return _not_yours()
 
     data = request.get_json(silent=True) or {}
     try:
@@ -152,69 +192,38 @@ def update_part(user, part_id):
 
 
 @admin_bp.route('/parts/<part_id>', methods=['DELETE'])
-@require_admin
+@require_curator
 def delete_part(user, part_id):
     part = Part.get_by_id(part_id)
     if not part:
         return jsonify({'error': 'Part not found'}), 404
+    if not library_access.manages(user, part.contributor):
+        return _not_yours()
 
     part.delete()
     return jsonify({'message': 'Part deleted'}), 200
 
 
-# ── Cassettes ──────────────────────────────────────────────────────────────
-
-@admin_bp.route('/cassettes', methods=['GET'])
-@require_admin
-def list_cassettes(user):
-    cassettes = Cassette.get_all()
-    return jsonify({'cassettes': [c.to_dict() for c in cassettes], 'count': len(cassettes)}), 200
-
-
-@admin_bp.route('/cassettes/<cassette_id>', methods=['PUT'])
-@require_admin
-def update_cassette(user, cassette_id):
-    cassette = Cassette.get_by_id(cassette_id)
-    if not cassette:
-        return jsonify({'error': 'Cassette not found'}), 404
-
-    data = request.get_json(silent=True) or {}
-    name = data.get('name')
-    if name:
-        try:
-            cassette.update_name(name)
-        except ValueError as e:
-            return jsonify({'error': str(e)}), 400
-
-    return jsonify({'cassette': cassette.to_dict(), 'message': 'Cassette updated'}), 200
-
-
-@admin_bp.route('/cassettes/<cassette_id>', methods=['DELETE'])
-@require_admin
-def delete_cassette(user, cassette_id):
-    cassette = Cassette.get_by_id(cassette_id)
-    if not cassette:
-        return jsonify({'error': 'Cassette not found'}), 404
-
-    cassette.delete()
-    return jsonify({'message': 'Cassette deleted'}), 200
-
-
 # ── Backbones ──────────────────────────────────────────────────────────────
 
 @admin_bp.route('/backbones', methods=['GET'])
-@require_admin
+@require_curator
 def list_backbones(user):
-    backbones = Backbone.get_all()
-    return jsonify({'backbones': [b.to_dict() for b in backbones], 'count': len(backbones)}), 200
+    curator = library_access.Curator(user)
+    backbones = [b for b in Backbone.get_all() if curator.manages(b.owner_id)]
+    viewer = library_access.Viewer(None)
+    return jsonify({'backbones': [dict(b.to_dict(), reference=viewer.is_reference('backbone', b.id, b.owner_id))
+                                  for b in backbones], 'count': len(backbones)}), 200
 
 
 @admin_bp.route('/backbones/<backbone_id>', methods=['PUT'])
-@require_admin
+@require_curator
 def update_backbone(user, backbone_id):
     backbone = Backbone.get_by_id(backbone_id)
     if not backbone:
         return jsonify({'error': 'Backbone not found'}), 404
+    if not library_access.manages(user, backbone.owner_id):
+        return _not_yours()
 
     data = request.get_json(silent=True) or {}
     conn = get_connection()
@@ -241,11 +250,13 @@ def update_backbone(user, backbone_id):
 
 
 @admin_bp.route('/backbones/<backbone_id>', methods=['DELETE'])
-@require_admin
+@require_curator
 def delete_backbone(user, backbone_id):
     backbone = Backbone.get_by_id(backbone_id)
     if not backbone:
         return jsonify({'error': 'Backbone not found'}), 404
+    if not library_access.manages(user, backbone.owner_id):
+        return _not_yours()
 
     backbone.delete()
     return jsonify({'message': 'Backbone deleted'}), 200
@@ -254,26 +265,30 @@ def delete_backbone(user, backbone_id):
 # ── Plasmids ───────────────────────────────────────────────────────────────
 
 @admin_bp.route('/plasmids', methods=['GET'])
-@require_admin
+@require_curator
 def list_plasmids(user):
-    plasmids = FinalPlasmid.get_all()
+    curator = library_access.Curator(user)
+    plasmids = [p for p in FinalPlasmid.get_all() if curator.manages(p.owner_id)]
     return jsonify({'plasmids': [p.to_dict() for p in plasmids], 'count': len(plasmids)}), 200
 
 
 @admin_bp.route('/plasmids/<plasmid_id>', methods=['DELETE'])
-@require_admin
+@require_curator
 def delete_plasmid(user, plasmid_id):
     plasmid = FinalPlasmid.get_by_id(plasmid_id)
     if not plasmid:
         return jsonify({'error': 'Plasmid not found'}), 404
+    if not library_access.manages(user, plasmid.owner_id):
+        return _not_yours()
 
     plasmid.delete()
     return jsonify({'message': 'Plasmid deleted'}), 200
 
 
-# ── Plasmid sharing (admin-managed access list) ─────────────────────────────
+# ── Plasmid sharing (lab-admin-managed access list) ─────────────────────────
 #
-# Admins grant specific users edit access to a plasmid's metadata. The share
+# A lab admin of the owner's lab grants specific users edit access to a
+# plasmid's metadata. The share
 # list lives on the plasmid as metadata['shared_with'] (a list of user IDs), so
 # no schema change is needed — FinalPlasmid.update() already persists metadata.
 
@@ -321,20 +336,24 @@ def _persist_shared(plasmid, ids):
 
 
 @admin_bp.route('/plasmids/<plasmid_id>/share', methods=['GET'])
-@require_admin
+@require_curator
 def list_plasmid_shares(user, plasmid_id):
     plasmid = FinalPlasmid.get_by_id(plasmid_id)
     if not plasmid:
         return jsonify({'error': 'Plasmid not found'}), 404
+    if not library_access.manages(user, plasmid.owner_id):
+        return _not_yours()
     return jsonify(_share_payload(plasmid)), 200
 
 
 @admin_bp.route('/plasmids/<plasmid_id>/share', methods=['POST'])
-@require_admin
+@require_curator
 def add_plasmid_share(user, plasmid_id):
     plasmid = FinalPlasmid.get_by_id(plasmid_id)
     if not plasmid:
         return jsonify({'error': 'Plasmid not found'}), 404
+    if not library_access.manages(user, plasmid.owner_id):
+        return _not_yours()
 
     data = request.get_json(silent=True) or {}
     # Accept a user id or a username.
@@ -363,11 +382,13 @@ def add_plasmid_share(user, plasmid_id):
 
 
 @admin_bp.route('/plasmids/<plasmid_id>/share/<target_user_id>', methods=['DELETE'])
-@require_admin
+@require_curator
 def remove_plasmid_share(user, plasmid_id, target_user_id):
     plasmid = FinalPlasmid.get_by_id(plasmid_id)
     if not plasmid:
         return jsonify({'error': 'Plasmid not found'}), 404
+    if not library_access.manages(user, plasmid.owner_id):
+        return _not_yours()
 
     ids = _shared_ids(plasmid)
     if target_user_id not in ids:
@@ -380,11 +401,12 @@ def remove_plasmid_share(user, plasmid_id, target_user_id):
 # ── Legacy backbone fix endpoint ───────────────────────────────────────────
 
 @admin_bp.route('/fix-backbones', methods=['POST'])
-@require_admin
+@require_curator
 def fix_backbones(user):
     from app.services.restriction_sites import find_moclo_sites, identify_cassette_slots
 
-    backbones = Backbone.get_all()
+    curator = library_access.Curator(user)
+    backbones = [b for b in Backbone.get_all() if curator.manages(b.owner_id)]
     if not backbones:
         return jsonify({'message': 'No backbones found', 'total': 0, 'updated': 0, 'failed': 0, 'details': []}), 200
 
@@ -531,10 +553,11 @@ def check_update(user):
 # ── Update Part Descriptions from Features ─────────────────────────────────
 
 @admin_bp.route('/update-descriptions', methods=['POST'])
-@require_admin
+@require_curator
 def update_part_descriptions(user):
     """
-    Update all parts' descriptions using their stored .gb feature labels.
+    Update the descriptions of the parts this lab admin curates, using their
+    stored .gb feature labels.
     
     Replaces generic descriptions (like "synthetic circular DNA") with
     meaningful feature labels extracted from the GenBank file.
@@ -543,7 +566,8 @@ def update_part_descriptions(user):
     from app.models.parts_database import get_parts_database
     
     try:
-        parts = Part.get_all()
+        curator = library_access.Curator(user)
+        parts = [p for p in Part.get_all() if curator.manages(p.contributor)]
         
         skip_labels = {'source', 'ori', 'ORI', 'pMB1', 'pBR322ori-F', 'pBRforEco', 'G to A', 'SmR', 'AmpR'}
         interesting_types = {'CDS', 'gene', 'promoter', 'terminator', 'misc_feature', 'regulatory', 'sig_peptide', 'transit_peptide'}
@@ -608,13 +632,14 @@ def update_part_descriptions(user):
 
 
 @admin_bp.route('/reparse-parts', methods=['POST'])
-@require_admin
+@require_curator
 def reparse_parts_from_genbank(user):
     """
     Batch re-upload .gb files to update existing parts with features and descriptions.
     
     Accepts multipart/form-data with multiple .gb files.
-    Matches each file to an existing part by name (record ID).
+    Matches each file to an existing part by name (record ID), among the parts
+    this lab admin curates; another lab's part of that name is left alone.
     Updates the part's features and description from the .gb annotations.
     
     Form Data:
@@ -648,6 +673,7 @@ def reparse_parts_from_genbank(user):
     interesting_types = {'CDS', 'gene', 'promoter', 'terminator', 'misc_feature', 'regulatory', 'sig_peptide', 'transit_peptide'}
     
     db = get_parts_database()
+    curator = library_access.Curator(user)
     
     from app.services.file_formats import uploaded_genbank
     for file in files:
@@ -682,14 +708,14 @@ def reparse_parts_from_genbank(user):
             # Find existing part by name
             with db.get_connection() as conn:
                 cursor = conn.cursor()
-                cursor.execute("SELECT id FROM parts WHERE name = ?", (part_name,))
-                row = cursor.fetchone()
+                cursor.execute("SELECT id, contributor FROM parts WHERE name = ?", (part_name,))
+                ids = [r[0] for r in cursor.fetchall() if curator.manages(r[1])]
                 
-                if row:
+                if ids:
                     # Update features and description
-                    cursor.execute(
-                        "UPDATE parts SET features = ?, description = ? WHERE name = ?",
-                        (json_module.dumps(features), new_description, part_name)
+                    cursor.executemany(
+                        "UPDATE parts SET features = ?, description = ? WHERE id = ?",
+                        [(json_module.dumps(features), new_description, i) for i in ids]
                     )
                     conn.commit()
                     results['updated'] += 1
@@ -718,7 +744,7 @@ def reparse_parts_from_genbank(user):
 
 
 @admin_bp.route('/fetch-genbank-features', methods=['POST'])
-@require_admin
+@require_curator
 def fetch_genbank_features(user):
     """
     Fetch original .gb files from the GitHub MoClo registry for Addgene parts,
@@ -746,8 +772,9 @@ def fetch_genbank_features(user):
     skip_labels = {'source', 'ori', 'ORI', 'pMB1', 'pBR322ori-F', 'pBRforEco', 'G to A', 'SmR', 'AmpR'}
     interesting_types = {'CDS', 'gene', 'promoter', 'terminator', 'misc_feature', 'regulatory', 'sig_peptide', 'transit_peptide'}
     
-    # Get all Addgene parts
-    parts = Part.get_all()
+    # The Addgene parts this lab admin curates
+    curator = library_access.Curator(user)
+    parts = [p for p in Part.get_all() if curator.manages(p.contributor)]
     addgene_parts = [p for p in parts if MOCLO_PATTERN.match(p.name)]
     
     results = {

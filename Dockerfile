@@ -1,5 +1,11 @@
 # Use Python 3.11 slim image as base
-FROM python:3.11-slim
+#
+# Built in stages so that the tests can have tools the running app must not carry:
+#   base        everything the app needs
+#   test        base plus node, to run the browser-side JavaScript under test
+#               (build it with: docker build --target test -t moclo-library-tool:test .)
+#   production  the default, identical to base: no test tooling ships with the app
+FROM python:3.11-slim AS base
 
 # Set working directory
 WORKDIR /app
@@ -48,3 +54,17 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
 
 # Run the application with gunicorn for production
 CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--threads", "4", "--timeout", "120", "app.main:app"]
+
+
+# --- test -------------------------------------------------------------------
+# The reaction-volume rules live in app/static/js/reaction_volumes.js and run in
+# the browser, so testing what they actually do means running the real file.
+# Node is here and not in the image that serves the app.
+FROM base AS test
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends nodejs && rm -rf /var/lib/apt/lists/*
+USER appuser
+
+
+# --- production (the default stage: keep it last) ---------------------------
+FROM base AS production

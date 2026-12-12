@@ -187,17 +187,70 @@ function renderParts() {
     if (filteredParts.length === 0) {
         container.style.display = 'none';
         emptyState.style.display = 'block';
+        showPartCount();
         return;
     }
 
     emptyState.style.display = 'none';
     container.style.display = 'grid';
     container.innerHTML = '';
+    showPartCount();
 
     filteredParts.forEach(part => {
         const partCard = createPartCard(part);
         container.appendChild(partCard);
     });
+}
+
+/**
+ * Say how many parts are shown, and out of how many, so a filter that hides most of the
+ * library is obvious rather than looking like the whole library.
+ */
+function showPartCount() {
+    const box = document.getElementById('partCount');
+    if (!box) return;
+    const shown = filteredParts.length;
+    const total = allParts.length;
+    if (!total) { box.textContent = ''; return; }
+    box.textContent = shown === total
+        ? `${total} part${total === 1 ? '' : 's'}`
+        : `${shown} of ${total} parts`;
+}
+
+/**
+ * A written field (a description, or the cloning strategy saved in a part's comments) as it
+ * should read: the text as text, never as markup, and its line breaks kept. The strategy the
+ * CRISPR designer writes runs to many lines, so anything long is folded away behind its first
+ * line and opens on a click; a short note is simply shown.
+ */
+function longTextBlock(label, text) {
+    const value = (text || '').trim();
+    if (!value) return '';
+    const lines = value.split(/\r?\n/);
+    const long = lines.length > 2 || value.length > 180;
+    if (!long) {
+        return `<div class="detail-item full-width">
+                    <span class="detail-label">${escapeHtml(label)}:</span>
+                    <span class="detail-value long-text">${escapeHtml(value)}</span>
+                </div>`;
+    }
+    const first = lines.find(l => l.trim()) || lines[0];
+    // A line count only tells you how much is hidden when there are several lines. Assembly
+    // lineage arrives as two lines of which the second runs to a couple of thousand
+    // characters, and calling that "2 lines" made it sound like nothing was folded away.
+    const more = lines.length > 2
+        ? `${lines.length} lines`
+        : `${value.length.toLocaleString()} characters`;
+    return `<div class="detail-item full-width">
+                <details class="text-fold">
+                    <summary>
+                        <span class="detail-label">${escapeHtml(label)}:</span>
+                        <span class="fold-preview">${escapeHtml(first.trim())}</span>
+                        <span class="fold-count">${more}</span>
+                    </summary>
+                    <div class="detail-value long-text">${escapeHtml(value)}</div>
+                </details>
+            </div>`;
 }
 
 /**
@@ -211,34 +264,49 @@ function createPartCard(part) {
     // Part visualization
     const visualization = document.createElement('div');
     visualization.className = 'part-visualization';
-    visualization.innerHTML = `<img src="/api/visualize/part/${part.id}" alt="${part.name} visualization" onerror="this.style.display='none'">`;
+    visualization.innerHTML = `<img src="/api/visualize/part/${escapeHtml(part.id)}" alt="${escapeHtml(part.name)} visualization" onerror="this.style.display='none'">`;
 
     // Part info
     const info = document.createElement('div');
     info.className = 'part-info';
 
+    // The identifier is already drawn on the diagram above, so the heading is what the part IS
+    // and the identifier goes on a quiet line of its own, rather than both being run together
+    // into one long heading that different parts cut off at different places.
     const name = document.createElement('h3');
     name.className = 'part-name';
-    name.textContent = getPartDisplayName(part.name, part.description);
+    name.textContent = partHeading(part);
+    name.title = `${escapeHtml(part.name)}${part.description ? ' — ' + part.description : ''}`;
+
+    const identifier = document.createElement('div');
+    identifier.className = 'part-identifier';
+    if (partHeading(part) !== part.name) identifier.textContent = part.name;
 
     const type = document.createElement('div');
     type.className = 'part-type';
-    type.innerHTML = `<span class="type-badge type-${part.part_type.toLowerCase()}">${formatPartType(part.part_type)}</span>`;
+    // The level is what decides where a part can be used, and the browser filters by it, so it is
+    // on the card beside the type rather than only in the filter.
+    const level = part.level === null || part.level === undefined || part.level === '' ? null : String(part.level);
+    const levelBadge = level === null
+        ? '<span class="type-badge level-badge level-none" title="No level recorded for this part">Level ?</span>'
+        : `<span class="type-badge level-badge level-${level}" title="MoClo level ${level}">Level ${level}</span>`;
+    type.innerHTML = `<span class="type-badge type-${part.part_type.toLowerCase()}">${formatPartType(part.part_type)}</span>${levelBadge}`;
 
     const compatibility = document.createElement('div');
     compatibility.className = 'part-compatibility';
     compatibility.innerHTML = `
         <div class="overhang-info">
             <span class="overhang-label">5':</span>
-            <span class="overhang-value">${part.overhang_5prime}</span>
+            <span class="overhang-value">${escapeHtml(part.overhang_5prime)}</span>
         </div>
         <div class="overhang-info">
             <span class="overhang-label">3':</span>
-            <span class="overhang-value">${part.overhang_3prime}</span>
+            <span class="overhang-value">${escapeHtml(part.overhang_3prime)}</span>
         </div>
     `;
 
     info.appendChild(name);
+    if (identifier.textContent) info.appendChild(identifier);
     info.appendChild(type);
 
     // Show .gb feature labels if available
@@ -274,6 +342,80 @@ function createPartCard(part) {
 }
 
 /**
+ * The banner shown on a part whose stored sequence was repaired.
+ *
+ * A repaired part reads as a perfectly ordinary record afterwards — right
+ * sequence, right overhangs, nothing to say it ever held a whole plasmid. But
+ * every cassette and construct built from it beforehand was built from the
+ * wrong DNA and is NOT corrected by the repair. So the notice goes at the top
+ * of the page where it cannot be missed, rather than inside Comments, which is
+ * folded away once it runs past a couple of lines — which the repair note,
+ * being several paragraphs, always does.
+ *
+ * The repair writes the notice into `comments` between a marker line and an
+ * explicit terminator. Matching those keeps the two in step without a schema
+ * change, so an older database with no repaired parts never shows the banner.
+ * The terminator is why this does not guess where the notice ends: the notice
+ * is several paragraphs, and the first attempt — cut at the first blank line —
+ * showed the headline and silently dropped the warning under it.
+ */
+const REPAIR_MARKER = 'PART REPAIRED';
+const REPAIR_END = '(end of repair notice)';
+
+function repairNotice(part) {
+    const comments = (part.comments || '').trim();
+    const at = comments.indexOf(REPAIR_MARKER);
+    if (at === -1) return '';
+    const ends = comments.indexOf(REPAIR_END, at);
+    const notice = (ends === -1 ? comments.slice(at) : comments.slice(at, ends)).trim();
+    const lines = notice.split('\n');
+    const headline = lines[0];
+    const body = lines.slice(1).join('\n').trim();
+    const paragraphs = body
+        ? body.split(/\n\s*\n/).map(p => `<p>${escapeHtml(p.trim())}</p>`).join('')
+        : '';
+    return `
+        <div class="part-detail-section repair-notice" role="status">
+            <h3>${escapeHtml(headline)}</h3>
+            ${paragraphs}
+        </div>`;
+}
+
+/**
+ * The size of the plasmid the part is supplied in, shown as its own row.
+ *
+ * A part record carries two sizes and showing one bare number made people read
+ * whichever they expected: a 141 bp guide module lives in a 1,979 bp vector, so
+ * "size" looked wrong by a factor of fourteen either way. `part_size` is the DNA
+ * the record describes; `plasmid_size` is what you pipette, and the number a
+ * test digest or a reaction calculation has to agree with. The row is omitted
+ * when the two are the same, or when nothing records the plasmid.
+ */
+function plasmidSizeRow(part) {
+    const plasmid = part.plasmid_size;
+    if (!plasmid || plasmid === part.sequence.length) return '';
+    let source;
+    if (!part.plasmid_size_recorded) {
+        // Never state an approximation as a fact: the library does not know this
+        // part's vector, so say so rather than let the number be taken for one.
+        source = 'estimated — no source plasmid recorded for this part';
+    } else if (part.plasmid_source_name) {
+        // The NAME, never the record id. `plasmid_id` holds a readable vector
+        // name for an uploaded part and a uuid for one this app assembled, and
+        // printing it raw put a uuid on screen beside the size.
+        source = `the plasmid you pipette — ${escapeHtml(String(part.plasmid_source_name))}`;
+    } else {
+        source = 'the plasmid you pipette';
+    }
+    return `
+                <div class="detail-item">
+                    <span class="detail-label">Plasmid size:</span>
+                    <span class="detail-value">${plasmid} bp
+                        <span class="size-note">${source}</span></span>
+                </div>`;
+}
+
+/**
  * Format part type for display
  */
 function formatPartType(type) {
@@ -294,6 +436,16 @@ function formatPartType(type) {
  * otherwise just the plasmid name. Generic/auto-generated descriptions
  * (e.g. "synthetic circular DNA") are filtered out.
  */
+function partHeading(part) {
+    const description = (part.description || '').trim();
+    const lower = description.toLowerCase();
+    if (!description || lower === 'none' || lower === 'n/a' || lower.includes('synthetic')) return part.name;
+    // Descriptions written by the designer end with the identifier in brackets; it is shown
+    // on its own line, so it is not repeated here.
+    return description.replace(/\s*\(\s*[^()]*\)\s*$/, (match) =>
+        (match.includes(part.name) ? '' : match)).trim() || part.name;
+}
+
 function getPartDisplayName(name, description) {
     if (!description) return name;
     const lower = description.toLowerCase().trim();
@@ -317,7 +469,7 @@ async function showPartDetails(partId) {
         const part = await apiRequest(`/api/parts/${partId}`);
         renderPartDetails(part);
     } catch (error) {
-        detailsContainer.innerHTML = `<div class="error-message">Failed to load part details: ${error.message}</div>`;
+        detailsContainer.innerHTML = `<div class="error-message">Failed to load part details: ${escapeHtml(error.message)}</div>`;
     }
 }
 
@@ -347,12 +499,11 @@ function renderPartDetails(part) {
     downloadBtn.id = 'downloadPartBtn';
     downloadBtn.className = 'btn btn-primary btn-sm';
     downloadBtn.textContent = 'Download GenBank';
-    downloadBtn.style.marginRight = '10px';
     downloadBtn.onclick = (e) => {
         e.stopPropagation();
         downloadPartGenBank(part.id);
     };
-    modalHeader.insertBefore(downloadBtn, document.getElementById('closeModal'));
+    modalActionsBar(modalHeader).appendChild(downloadBtn);
 
     // The same, as a SnapGene file
     document.getElementById('downloadPartSnapGeneBtn')?.remove();
@@ -360,12 +511,11 @@ function renderPartDetails(part) {
     snapGeneBtn.id = 'downloadPartSnapGeneBtn';
     snapGeneBtn.className = 'btn btn-secondary btn-sm';
     snapGeneBtn.textContent = 'Download SnapGene';
-    snapGeneBtn.style.marginRight = '10px';
     snapGeneBtn.onclick = (e) => {
         e.stopPropagation();
         downloadPartGenBank(part.id, 'snapgene');
     };
-    modalHeader.insertBefore(snapGeneBtn, document.getElementById('closeModal'));
+    modalActionsBar(modalHeader).appendChild(snapGeneBtn);
 
     // Into a day's page of the suite's Lab Notebook: its diagram and details.
     document.getElementById('notebookPartBtn')?.remove();
@@ -376,18 +526,16 @@ function renderPartDetails(part) {
         notebookBtn.className = 'btn btn-secondary btn-sm';
         notebookBtn.innerHTML = '<img class="tt-glyph" src="/static/trellis/glyphs/notebook.svg" alt=""> Add to notebook';
         notebookBtn.title = "Put this part into a day's page of your Lab Notebook";
-        notebookBtn.style.marginRight = '10px';
         notebookBtn.onclick = (e) => {
             e.stopPropagation();
             addShownPartToNotebook();
         };
-        modalHeader.insertBefore(notebookBtn, document.getElementById('closeModal'));
+        modalActionsBar(modalHeader).appendChild(notebookBtn);
     }
     
-    // Add edit button for user-uploaded parts (not system parts) or if user is admin
-    const isAdmin = document.body.dataset.isAdmin === 'true';
+    // Add edit button for user-uploaded parts (not system parts); the server lets only the contributor save
     const currentUsername = document.body.dataset.username;
-    if (isAdmin || (part.contributor && part.contributor !== 'system')) {
+    if (part.contributor && part.contributor !== 'system') {
         let editBtn = document.getElementById('editPartBtn');
         if (editBtn) {
             editBtn.remove();
@@ -397,31 +545,35 @@ function renderPartDetails(part) {
         editBtn.id = 'editPartBtn';
         editBtn.className = 'btn btn-secondary btn-sm';
         editBtn.textContent = 'Edit Metadata';
-        editBtn.style.marginRight = '10px';
         editBtn.onclick = (e) => {
             e.stopPropagation();
             showEditPartModal(part);
         };
-        modalHeader.insertBefore(editBtn, document.getElementById('closeModal'));
+        modalActionsBar(modalHeader).appendChild(editBtn);
     }
     
     // Add delete button for user-uploaded parts (not system parts)
     if (part.contributor && part.contributor !== 'system') {
         deleteBtn = document.createElement('button');
         deleteBtn.id = 'deletePartBtn';
-        deleteBtn.className = 'btn btn-danger btn-sm';
+        deleteBtn.className = 'btn btn-quiet-danger btn-sm';
         deleteBtn.textContent = 'Delete Part';
-        deleteBtn.style.marginRight = '10px';
         deleteBtn.onclick = (e) => {
             e.stopPropagation();
             deletePart(part.id, part.name);
         };
-        modalHeader.insertBefore(deleteBtn, document.getElementById('closeModal'));
+        modalActionsBar(modalHeader).appendChild(deleteBtn);
     }
 
     const hasFeatures = part.features && part.features.length > 0;
     
+    // GenBank writes a feature's type however the file's author did — CDS, Promoter,
+    // Misc._feature, 5'_UTR — so the badge's class is normalised to find its colour.
+    const featureTypeClass = (type) =>
+        String(type || '').trim().toLowerCase().replace(/['.]/g, '').replace(/[^a-z0-9_-]+/g, '_');
+
     const html = `
+        ${repairNotice(part)}
         <div class="part-detail-section">
             <div class="detail-visualization" id="partVisualization">
             </div>
@@ -429,7 +581,8 @@ function renderPartDetails(part) {
 
         ${hasFeatures ? `
         <div class="part-detail-section">
-            <h3>GenBank Features</h3>
+            <details class="feature-fold"${part.features.filter(f => f.label && f.type !== 'source').length <= 8 ? ' open' : ''}>
+                <summary><h3>GenBank Features <span class="fold-count">${part.features.filter(f => f.label && f.type !== 'source').length}</span></h3></summary>
             <div class="feature-parts-list">
                 ${part.features
                     .filter(f => f.label && f.type !== 'source')
@@ -441,13 +594,14 @@ function renderPartDetails(part) {
                                 <div class="feature-part-info">
                                     <div class="feature-part-name">${f.label || 'Unknown'}${strand}</div>
                                     <div class="feature-part-meta">
-                                        <span class="type-badge type-${f.type.toLowerCase()}">${f.type}</span>
+                                        <span class="type-badge type-${featureTypeClass(f.type)}">${f.type}</span>
                                         <span>${f.start}-${f.end} bp</span>
                                     </div>
                                 </div>
                             </div>`;
                     }).join('')}
             </div>
+            </details>
         </div>
         ` : ''}
 
@@ -456,20 +610,22 @@ function renderPartDetails(part) {
             <div class="detail-grid">
                 <div class="detail-item">
                     <span class="detail-label">Part ID:</span>
-                    <span class="detail-value">${part.id}</span>
+                    <span class="detail-value">${escapeHtml(part.id)}</span>
                 </div>
                 <div class="detail-item">
                     <span class="detail-label">Name:</span>
-                    <span class="detail-value">${part.name}</span>
+                    <span class="detail-value">${escapeHtml(part.name)}</span>
                 </div>
                 <div class="detail-item">
                     <span class="detail-label">Type:</span>
                     <span class="detail-value"><span class="type-badge type-${part.part_type.toLowerCase()}">${formatPartType(part.part_type)}</span></span>
                 </div>
                 <div class="detail-item">
-                    <span class="detail-label">Length:</span>
-                    <span class="detail-value">${part.sequence.length} bp</span>
+                    <span class="detail-label">Part size:</span>
+                    <span class="detail-value">${part.sequence.length} bp
+                        <span class="size-note">the fragment its enzyme releases</span></span>
                 </div>
+                ${plasmidSizeRow(part)}
             </div>
         </div>
 
@@ -478,11 +634,11 @@ function renderPartDetails(part) {
             <div class="detail-grid">
                 <div class="detail-item">
                     <span class="detail-label">5' Overhang:</span>
-                    <span class="detail-value overhang-value">${part.overhang_5prime}</span>
+                    <span class="detail-value overhang-value">${escapeHtml(part.overhang_5prime)}</span>
                 </div>
                 <div class="detail-item">
                     <span class="detail-label">3' Overhang:</span>
-                    <span class="detail-value overhang-value">${part.overhang_3prime}</span>
+                    <span class="detail-value overhang-value">${escapeHtml(part.overhang_3prime)}</span>
                 </div>
             </div>
         </div>
@@ -499,63 +655,63 @@ function renderPartDetails(part) {
                 ${part.level ? `
                 <div class="detail-item">
                     <span class="detail-label">Level:</span>
-                    <span class="detail-value">${part.level}</span>
+                    <span class="detail-value">${escapeHtml(part.level)}</span>
                 </div>
                 ` : ''}
                 ${part.unit ? `
                 <div class="detail-item">
                     <span class="detail-label">Unit:</span>
-                    <span class="detail-value">${part.unit}</span>
+                    <span class="detail-value">${escapeHtml(part.unit)}</span>
                 </div>
                 ` : ''}
                 ${part.antibiotic ? `
                 <div class="detail-item">
                     <span class="detail-label">Antibiotic:</span>
-                    <span class="detail-value">${part.antibiotic}</span>
+                    <span class="detail-value">${escapeHtml(part.antibiotic)}</span>
                 </div>
                 ` : ''}
                 <div class="detail-item">
                     <span class="detail-label">Lab Source:</span>
-                    <span class="detail-value">${part.lab_source || 'N/A'}</span>
+                    <span class="detail-value">${escapeHtml(part.lab_source || 'N/A')}</span>
                 </div>
                 <div class="detail-item">
                     <span class="detail-label">Contributor:</span>
-                    <span class="detail-value">${part.contributor || 'N/A'}</span>
+                    <span class="detail-value">${escapeHtml(part.contributor || 'N/A')}</span>
                 </div>
                 ${part.donor_organism ? `
                 <div class="detail-item">
                     <span class="detail-label">Donor Organism:</span>
-                    <span class="detail-value">${part.donor_organism}</span>
+                    <span class="detail-value">${escapeHtml(part.donor_organism)}</span>
                 </div>
                 ` : ''}
                 ${part.host_strain ? `
                 <div class="detail-item">
                     <span class="detail-label">Host Strain:</span>
-                    <span class="detail-value">${part.host_strain}</span>
+                    <span class="detail-value">${escapeHtml(part.host_strain)}</span>
                 </div>
                 ` : ''}
                 ${part.location_80 ? `
                 <div class="detail-item">
                     <span class="detail-label">Location (80-box):</span>
-                    <span class="detail-value">${part.location_80}</span>
+                    <span class="detail-value">${escapeHtml(part.location_80)}</span>
                 </div>
                 ` : ''}
                 ${part.location_96_plate ? `
                 <div class="detail-item">
                     <span class="detail-label">Location (96-plate):</span>
-                    <span class="detail-value">${part.location_96_plate}</span>
+                    <span class="detail-value">${escapeHtml(part.location_96_plate)}</span>
                 </div>
                 ` : ''}
                 ${part.reference ? `
                 <div class="detail-item">
                     <span class="detail-label">Reference:</span>
-                    <span class="detail-value">${part.reference}</span>
+                    <span class="detail-value">${escapeHtml(part.reference)}</span>
                 </div>
                 ` : ''}
                 ${part.sequenced ? `
                 <div class="detail-item">
                     <span class="detail-label">Sequenced:</span>
-                    <span class="detail-value">${part.sequenced}</span>
+                    <span class="detail-value">${escapeHtml(part.sequenced)}</span>
                 </div>
                 ` : ''}
                 <div class="detail-item">
@@ -563,18 +719,8 @@ function renderPartDetails(part) {
                     <span class="detail-value">${formatDate(part.upload_date)}</span>
                 </div>
             </div>
-            ${part.description ? `
-                <div class="detail-item full-width">
-                    <span class="detail-label">Description:</span>
-                    <span class="detail-value">${part.description}</span>
-                </div>
-            ` : ''}
-            ${part.comments ? `
-                <div class="detail-item full-width">
-                    <span class="detail-label">Comments:</span>
-                    <span class="detail-value">${part.comments}</span>
-                </div>
-            ` : ''}
+            ${longTextBlock('Description', part.description)}
+            ${longTextBlock('Comments', part.comments)}
         </div>
 
         <div class="part-detail-section">
@@ -603,8 +749,8 @@ function renderPartDetails(part) {
     const vizContainer = document.getElementById('partVisualization');
     if (vizContainer) {
         const svgUrl = hasFeatures 
-            ? `/api/visualize/part/${part.id}/features`
-            : `/api/visualize/part/${part.id}`;
+            ? `/api/visualize/part/${escapeHtml(part.id)}/features`
+            : `/api/visualize/part/${escapeHtml(part.id)}`;
         const animType = hasFeatures ? 'features' : 'part';
         loadAndAnimateSVG(svgUrl, vizContainer, { type: animType });
     }
@@ -710,37 +856,46 @@ async function loadCompatibleParts(partId) {
             return;
         }
 
+        // The part to open travels as data, read by the delegated listener below, rather than
+        // being written into an onclick="" as a JavaScript string literal.
+        const row = (part) => {
+            const displayName = getPartDisplayName(part.name, part.description);
+            const type = String(part.part_type || '');
+            return `<div class="compatible-part-item" data-part-id="${escapeHtml(part.id)}">
+                    <span class="part-name">${escapeHtml(displayName)}</span>
+                    <span class="type-badge type-${escapeHtml(type.toLowerCase())}">${escapeHtml(formatPartType(part.part_type))}</span>
+                </div>`;
+        };
+
         let html = '';
 
         if (before.length > 0) {
             html += '<h4>Can be placed before this part:</h4>';
             html += '<div class="compatible-parts-list">';
-            before.forEach(part => {
-                const displayName = getPartDisplayName(part.name, part.description);
-                html += `<div class="compatible-part-item" onclick="showPartDetails('${part.id}')">
-                    <span class="part-name">${displayName}</span>
-                    <span class="type-badge type-${part.part_type.toLowerCase()}">${formatPartType(part.part_type)}</span>
-                </div>`;
-            });
+            html += before.map(row).join('');
             html += '</div>';
         }
 
         if (after.length > 0) {
             html += '<h4>Can be placed after this part:</h4>';
             html += '<div class="compatible-parts-list">';
-            after.forEach(part => {
-                const displayName = getPartDisplayName(part.name, part.description);
-                html += `<div class="compatible-part-item" onclick="showPartDetails('${part.id}')">
-                    <span class="part-name">${displayName}</span>
-                    <span class="type-badge type-${part.part_type.toLowerCase()}">${formatPartType(part.part_type)}</span>
-                </div>`;
-            });
+            html += after.map(row).join('');
             html += '</div>';
         }
 
         container.innerHTML = html;
+
+        if (!container.dataset.actionsWired) {
+            container.dataset.actionsWired = '1';
+            container.addEventListener('click', (event) => {
+                const item = event.target.closest('.compatible-part-item');
+                if (item && container.contains(item) && item.dataset.partId) {
+                    showPartDetails(item.dataset.partId);
+                }
+            });
+        }
     } catch (error) {
-        container.innerHTML = `<p class="error-message">Failed to load compatible parts: ${error.message}</p>`;
+        container.innerHTML = `<p class="error-message">Failed to load compatible parts: ${escapeHtml(error.message)}</p>`;
     }
 }
 

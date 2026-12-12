@@ -50,7 +50,7 @@ def test_part_creation(temp_db, test_user):
     part = Part.create(
         name='Test Promoter',
         part_type='NonCodingPromoter',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -61,7 +61,7 @@ def test_part_creation(temp_db, test_user):
     assert part.id is not None
     assert part.name == 'Test Promoter'
     assert part.part_type == 'NonCodingPromoter'
-    assert part.sequence == 'ATCGATCGATCG'
+    assert part.sequence == 'AATGATCGATCGATCGGCTT'
     assert part.overhang_5prime == 'AATG'
     assert part.overhang_3prime == 'GCTT'
     assert part.lab_source == 'Test Lab'
@@ -75,7 +75,7 @@ def test_part_creation_without_description(temp_db, test_user):
     part = Part.create(
         name='Test Part',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -92,7 +92,7 @@ def test_part_creation_validates_name(temp_db, test_user):
         Part.create(
             name='',
             part_type='Coding',
-            sequence='ATCGATCGATCG',
+            sequence='AATGATCGATCGATCGGCTT',
             overhang_5prime='AATG',
             overhang_3prime='GCTT',
             lab_source='Test Lab',
@@ -103,7 +103,7 @@ def test_part_creation_validates_name(temp_db, test_user):
         Part.create(
             name='   ',
             part_type='Coding',
-            sequence='ATCGATCGATCG',
+            sequence='AATGATCGATCGATCGGCTT',
             overhang_5prime='AATG',
             overhang_3prime='GCTT',
             lab_source='Test Lab',
@@ -117,7 +117,7 @@ def test_part_creation_validates_part_type(temp_db, test_user):
         Part.create(
             name='Test Part',
             part_type='InvalidType',
-            sequence='ATCGATCGATCG',
+            sequence='AATGATCGATCGATCGGCTT',
             overhang_5prime='AATG',
             overhang_3prime='GCTT',
             lab_source='Test Lab',
@@ -139,12 +139,12 @@ def test_part_creation_validates_sequence(temp_db, test_user):
             contributor=test_user.username
         )
     
-    # Too short
+    # Too short (checked before the overhang ends, so 7 bases is enough to trip it)
     with pytest.raises(ValueError, match="Sequence must be at least 8 bases long"):
         Part.create(
             name='Test Part',
             part_type='Coding',
-            sequence='ATCG',
+            sequence='AATGGCT',
             overhang_5prime='AATG',
             overhang_3prime='GCTT',
             lab_source='Test Lab',
@@ -197,7 +197,7 @@ def test_part_creation_validates_lab_source(temp_db, test_user):
         Part.create(
             name='Test Part',
             part_type='Coding',
-            sequence='ATCGATCGATCG',
+            sequence='AATGATCGATCGATCGGCTT',
             overhang_5prime='AATG',
             overhang_3prime='GCTT',
             lab_source='',
@@ -210,7 +210,7 @@ def test_get_part_by_id(temp_db, test_user):
     created_part = Part.create(
         name='Test Part',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -237,7 +237,7 @@ def test_get_all_parts(temp_db, test_user):
     part1 = Part.create(
         name='Part 1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -247,7 +247,7 @@ def test_get_all_parts(temp_db, test_user):
     part2 = Part.create(
         name='Part 2',
         part_type='NonCodingPromoter',
-        sequence='GCTAGCTAGCTA',
+        sequence='TTAAGCTAGCTAGCTACCGG',
         overhang_5prime='TTAA',
         overhang_3prime='CCGG',
         lab_source='Lab 2',
@@ -274,7 +274,7 @@ def test_filter_by_type(temp_db, test_user):
     Part.create(
         name='Coding Part 1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -284,7 +284,7 @@ def test_filter_by_type(temp_db, test_user):
     Part.create(
         name='Coding Part 2',
         part_type='Coding',
-        sequence='GCTAGCTAGCTA',
+        sequence='TTAAGCTAGCTAGCTACCGG',
         overhang_5prime='TTAA',
         overhang_3prime='CCGG',
         lab_source='Lab 1',
@@ -294,7 +294,7 @@ def test_filter_by_type(temp_db, test_user):
     Part.create(
         name='Promoter Part',
         part_type='NonCodingPromoter',
-        sequence='AAAATTTTCCCC',
+        sequence='GGCCAAAATTTTCCCCAATT',
         overhang_5prime='GGCC',
         overhang_3prime='AATT',
         lab_source='Lab 2',
@@ -323,7 +323,7 @@ def test_filter_by_type_no_matches(temp_db, test_user):
     Part.create(
         name='Coding Part',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -339,7 +339,7 @@ def test_search_by_name(temp_db, test_user):
     Part.create(
         name='GFP Coding Sequence',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -349,7 +349,7 @@ def test_search_by_name(temp_db, test_user):
     Part.create(
         name='RFP Coding Sequence',
         part_type='Coding',
-        sequence='GCTAGCTAGCTA',
+        sequence='TTAAGCTAGCTAGCTACCGG',
         overhang_5prime='TTAA',
         overhang_3prime='CCGG',
         lab_source='Lab 1',
@@ -359,7 +359,7 @@ def test_search_by_name(temp_db, test_user):
     Part.create(
         name='T7 Promoter',
         part_type='NonCodingPromoter',
-        sequence='AAAATTTTCCCC',
+        sequence='GGCCAAAATTTTCCCCAATT',
         overhang_5prime='GGCC',
         overhang_3prime='AATT',
         lab_source='Lab 2',
@@ -386,7 +386,7 @@ def test_search_case_insensitive(temp_db, test_user):
     Part.create(
         name='GFP Coding Sequence',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -408,7 +408,7 @@ def test_search_no_matches(temp_db, test_user):
     Part.create(
         name='Test Part',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -425,7 +425,7 @@ def test_find_compatible_before(temp_db, test_user):
     target = Part.create(
         name='Target Part',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -436,7 +436,7 @@ def test_find_compatible_before(temp_db, test_user):
     compatible = Part.create(
         name='Compatible Part',
         part_type='NonCodingPromoter',
-        sequence='GCTAGCTAGCTA',
+        sequence='TTAAGCTAGCTAGCTAAATG',
         overhang_5prime='TTAA',
         overhang_3prime='AATG',  # Matches target's 5' overhang
         lab_source='Lab 1',
@@ -447,7 +447,7 @@ def test_find_compatible_before(temp_db, test_user):
     incompatible = Part.create(
         name='Incompatible Part',
         part_type='NonCodingTerminator',
-        sequence='AAAATTTTCCCC',
+        sequence='GGCCAAAATTTTCCCCCCGG',
         overhang_5prime='GGCC',
         overhang_3prime='CCGG',  # Does not match
         lab_source='Lab 2',
@@ -468,7 +468,7 @@ def test_find_compatible_after(temp_db, test_user):
     target = Part.create(
         name='Target Part',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -479,7 +479,7 @@ def test_find_compatible_after(temp_db, test_user):
     compatible = Part.create(
         name='Compatible Part',
         part_type='NonCodingTerminator',
-        sequence='GCTAGCTAGCTA',
+        sequence='GCTTGCTAGCTAGCTAAATT',
         overhang_5prime='GCTT',  # Matches target's 3' overhang
         overhang_3prime='AATT',
         lab_source='Lab 1',
@@ -490,7 +490,7 @@ def test_find_compatible_after(temp_db, test_user):
     incompatible = Part.create(
         name='Incompatible Part',
         part_type='NonCodingPromoter',
-        sequence='AAAATTTTCCCC',
+        sequence='GGCCAAAATTTTCCCCCCGG',
         overhang_5prime='GGCC',  # Does not match
         overhang_3prime='CCGG',
         lab_source='Lab 2',
@@ -511,7 +511,7 @@ def test_find_compatible_excludes_self(temp_db, test_user):
     part = Part.create(
         name='Self Compatible Part',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGAATG',
         overhang_5prime='AATG',
         overhang_3prime='AATG',  # Same as 5' overhang
         lab_source='Lab 1',
@@ -531,7 +531,7 @@ def test_update_part_name(temp_db, test_user):
     part = Part.create(
         name='Old Name',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -552,7 +552,7 @@ def test_update_part_type(temp_db, test_user):
     part = Part.create(
         name='Test Part',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -569,7 +569,7 @@ def test_update_part_type_invalid(temp_db, test_user):
     part = Part.create(
         name='Test Part',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -585,7 +585,7 @@ def test_update_part_sequence(temp_db, test_user):
     part = Part.create(
         name='Test Part',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -602,7 +602,7 @@ def test_update_part_sequence_invalid(temp_db, test_user):
     part = Part.create(
         name='Test Part',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -618,7 +618,7 @@ def test_update_overhangs(temp_db, test_user):
     part = Part.create(
         name='Test Part',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -636,7 +636,7 @@ def test_update_overhang_invalid(temp_db, test_user):
     part = Part.create(
         name='Test Part',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -652,7 +652,7 @@ def test_update_multiple_fields(temp_db, test_user):
     part = Part.create(
         name='Old Name',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -676,7 +676,7 @@ def test_delete_part(temp_db, test_user):
     part = Part.create(
         name='Test Part',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -695,7 +695,7 @@ def test_part_to_dict(temp_db, test_user):
     part = Part.create(
         name='Test Part',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -708,13 +708,13 @@ def test_part_to_dict(temp_db, test_user):
     assert part_dict['id'] == part.id
     assert part_dict['name'] == 'Test Part'
     assert part_dict['part_type'] == 'Coding'
-    assert part_dict['sequence'] == 'ATCGATCGATCG'
+    assert part_dict['sequence'] == 'AATGATCGATCGATCGGCTT'
     assert part_dict['overhang_5prime'] == 'AATG'
     assert part_dict['overhang_3prime'] == 'GCTT'
     assert part_dict['lab_source'] == 'Lab 1'
     assert part_dict['contributor'] == test_user.username
     assert part_dict['description'] == 'Test description'
-    assert part_dict['length'] == 12  # Length of sequence
+    assert part_dict['length'] == 20  # Length of sequence
 
 
 def test_part_repr(temp_db, test_user):
@@ -722,7 +722,7 @@ def test_part_repr(temp_db, test_user):
     part = Part.create(
         name='Test Part',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -742,7 +742,7 @@ def test_part_equality(temp_db, test_user):
     part1 = Part.create(
         name='Part 1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -752,7 +752,7 @@ def test_part_equality(temp_db, test_user):
     part2 = Part.create(
         name='Part 2',
         part_type='NonCodingPromoter',
-        sequence='GCTAGCTAGCTA',
+        sequence='TTAAGCTAGCTAGCTACCGG',
         overhang_5prime='TTAA',
         overhang_3prime='CCGG',
         lab_source='Lab 2',
@@ -785,7 +785,7 @@ def test_valid_part_types(temp_db, test_user):
         part = Part.create(
             name=f'Test {part_type}',
             part_type=part_type,
-            sequence='ATCGATCGATCG',
+            sequence='AATGATCGATCGATCGGCTT',
             overhang_5prime='AATG',
             overhang_3prime='GCTT',
             lab_source='Lab 1',
@@ -799,7 +799,7 @@ def test_part_upload_date_timestamp(temp_db, test_user):
     part = Part.create(
         name='Test Part',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -817,7 +817,7 @@ def test_multiple_parts_different_ids(temp_db, test_user):
     part1 = Part.create(
         name='Part 1',
         part_type='Coding',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Lab 1',
@@ -827,7 +827,7 @@ def test_multiple_parts_different_ids(temp_db, test_user):
     part2 = Part.create(
         name='Part 2',
         part_type='NonCodingPromoter',
-        sequence='GCTAGCTAGCTA',
+        sequence='TTAAGCTAGCTAGCTACCGG',
         overhang_5prime='TTAA',
         overhang_3prime='CCGG',
         lab_source='Lab 2',
@@ -837,7 +837,7 @@ def test_multiple_parts_different_ids(temp_db, test_user):
     part3 = Part.create(
         name='Part 3',
         part_type='NonCodingTerminator',
-        sequence='AAAATTTTCCCC',
+        sequence='GGCCAAAATTTTCCCCAATT',
         overhang_5prime='GGCC',
         overhang_3prime='AATT',
         lab_source='Lab 3',
@@ -847,3 +847,41 @@ def test_multiple_parts_different_ids(temp_db, test_user):
     # All IDs should be unique
     ids = [part1.id, part2.id, part3.id]
     assert len(ids) == len(set(ids))  # No duplicates
+
+
+# ---------------------------------------------------------------------------
+# What to CALL the plasmid a part is supplied in.
+#
+# `plasmid_id` holds two different kinds of thing, and printing it raw put
+# "b4652738-3e3a-4637-9457-924038b21830" on screen beside the plasmid size.
+# Found by looking at the page, not by a test.
+# ---------------------------------------------------------------------------
+
+def test_a_readable_vector_id_is_shown_as_it_is(temp_db, test_user):
+    part = Part.create(
+        name='guide-module', part_type='NonCodingOther',
+        sequence='GATT' + 'ACGTACGTAC' * 12 + 'AAAT',
+        overhang_5prime='GATT', overhang_3prime='AAAT',
+        lab_source='lab', contributor=test_user.username, plasmid_id='pFH113')
+    assert part.plasmid_source_name() == 'pFH113'
+    assert part.to_dict()['plasmid_source_name'] == 'pFH113'
+
+
+def test_a_record_id_is_never_shown_as_a_plasmid_name(temp_db, test_user):
+    """A uuid beside the size tells a reader nothing; say nothing instead."""
+    part = Part.create(
+        name='orphan-unit', part_type='NonCodingOther',
+        sequence='GCAA' + 'ACGTACGTAC' * 12 + 'ACTA',
+        overhang_5prime='GCAA', overhang_3prime='ACTA',
+        lab_source='lab', contributor=test_user.username,
+        plasmid_id='b4652738-3e3a-4637-9457-924038b21830')
+    assert part.plasmid_source_name() is None, 'no plasmid of that id exists'
+
+
+def test_no_source_plasmid_says_nothing(temp_db, test_user):
+    part = Part.create(
+        name='bare', part_type='NonCodingOther',
+        sequence='GGAG' + 'ACGTACGTAC' * 12 + 'CGCT',
+        overhang_5prime='GGAG', overhang_3prime='CGCT',
+        lab_source='lab', contributor=test_user.username)
+    assert part.plasmid_source_name() is None

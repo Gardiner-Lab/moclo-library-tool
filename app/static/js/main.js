@@ -176,3 +176,45 @@ window.clearAllErrors = clearAllErrors;
 window.setButtonLoading = setButtonLoading;
 window.validateField = validateField;
 window.showFlashMessage = showFlashMessage;
+
+/**
+ * The row of buttons under a modal's title: made once, below the title and the close button.
+ */
+function modalActionsBar(header) {
+    let bar = header.querySelector('.modal-header-actions');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.className = 'modal-header-actions';
+        header.appendChild(bar);
+    }
+    return bar;
+}
+window.modalActionsBar = modalActionsBar;
+
+/**
+ * Text as text: anything written by a person (a part name, a description, a message echoed
+ * back by the server) must go through this before being put into innerHTML, or markup in it
+ * becomes part of the page. Several pages carry their own copy of this; this one is loaded
+ * on every page, so a page that has no copy of its own still has it.
+ *
+ * A missing value reads as nothing, not as the word "undefined".
+ */
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text == null ? '' : String(text);
+    return div.innerHTML;
+}
+
+/**
+ * Keep a list page current without a Refresh button: reload it, quietly, when the tab is shown again
+ * (back from another tab or window), as someone else may have added or removed something meanwhile.
+ * Not more than once in 15 seconds, so flicking between tabs does not refetch each time.
+ */
+function reloadWhenShown(reload) {
+    let last = Date.now();
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible' || Date.now() - last < 15000) return;
+        last = Date.now();
+        reload();
+    });
+}

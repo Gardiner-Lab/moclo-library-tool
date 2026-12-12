@@ -12,6 +12,24 @@ let cassetteOrientations = [];  // Track orientation for each cassette
 let simulationResult = null;
 
 /**
+ * How many cassettes a backbone takes.
+ *
+ * Backbone.to_dict() calls this `cassette_slots`; two endpoints that build
+ * their own payloads (cassettes.py, guide_designer.py) call it `slot_count`.
+ * This page reads the list endpoint, which sends `cassette_slots`, so every
+ * bare `selectedBackbone.slot_count` here was undefined: the preview read
+ * "1 / undefined", `for (i = 0; i < undefined)` drew no slots at all so the
+ * orientation buttons never appeared, and `length >= undefined` is false so
+ * the guard against overfilling a one-slot acceptor never fired. Asked once,
+ * in one place, and answered under either name.
+ */
+function slotCount(backbone) {
+    if (!backbone) return 0;
+    const n = backbone.slot_count != null ? backbone.slot_count : backbone.cassette_slots;
+    return Number.isFinite(n) ? n : 0;
+}
+
+/**
  * Initialize the plasmid assembly page
  */
 async function initPlasmidAssembly() {
@@ -52,7 +70,7 @@ async function loadBackbones() {
     } catch (error) {
         container.innerHTML = `
             <div class="error-state">
-                <div class="error-message">Failed to load backbones: ${error.message}</div>
+                <div class="error-message">Failed to load backbones: ${escapeHtml(error.message)}</div>
                 <button class="btn btn-primary" onclick="loadBackbones()">Try Again</button>
             </div>
         `;
@@ -86,7 +104,7 @@ function renderBackbones() {
             <div class="item-name">${escapeHtml(backbone.description && !backbone.description.toLowerCase().includes('synthetic') ? `${backbone.description} (${backbone.name})` : backbone.name)}</div>
             <div class="item-meta">
                 <span>${backbone.size || backbone.length || 0} bp</span>
-                <span>${backbone.slot_count || backbone.cassette_slots || 0} slot${(backbone.slot_count || backbone.cassette_slots || 0) !== 1 ? 's' : ''}</span>
+                <span>${slotCount(backbone)} slot${slotCount(backbone) !== 1 ? 's' : ''}</span>
             </div>
         `;
 
@@ -138,7 +156,7 @@ async function loadCompatibleCassettes() {
     } catch (error) {
         container.innerHTML = `
             <div class="error-state">
-                <div class="error-message">Failed to load cassettes: ${error.message}</div>
+                <div class="error-message">Failed to load cassettes: ${escapeHtml(error.message)}</div>
             </div>
         `;
     }
@@ -198,8 +216,8 @@ function toggleCassette(cassette) {
         cassetteOrientations.splice(index, 1);
     } else {
         // Check if we can add more cassettes
-        if (selectedCassettes.length >= selectedBackbone.slot_count) {
-            showFlashMessage(`This backbone only has ${selectedBackbone.slot_count} slot(s)`, 'warning');
+        if (selectedCassettes.length >= slotCount(selectedBackbone)) {
+            showFlashMessage(`This backbone only has ${slotCount(selectedBackbone)} slot(s)`, 'warning');
             return;
         }
         selectedCassettes.push(cassette);
@@ -232,15 +250,23 @@ function updatePreview() {
     // Update stats
     document.getElementById('previewBackboneName').textContent = selectedBackbone.name;
     document.getElementById('previewSlotCount').textContent = 
-        `${selectedCassettes.length} / ${selectedBackbone.slot_count}`;
+        `${selectedCassettes.length} / ${slotCount(selectedBackbone)}`;
     
-    // Calculate expected size
-    const totalCassetteSize = selectedCassettes.reduce((sum, c) => {
-        const length = c.length || (c.assembled_sequence ? c.assembled_sequence.length : 0);
-        return sum + length;
-    }, 0);
-    const expectedSize = selectedBackbone.size + totalCassetteSize;
-    document.getElementById('previewSize').textContent = `~${expectedSize} bp`;
+    // The size comes from the simulation, which splices the real sequences. It
+    // is NOT recomputed here. The browser used to add the backbone's whole
+    // length to the cassettes': that counted the stuffer the digest throws
+    // away, and counted each 4 bp fusion scar twice, so it read 82-84 bp over
+    // for a single-cassette build and disagreed with the figure the simulation
+    // printed a few lines further down the same page. One calculation, in the
+    // one place that owns it.
+    const sizeCell = document.getElementById('previewSize');
+    if (simulationResult && simulationResult.success) {
+        sizeCell.textContent = `${simulationResult.expected_length} bp`;
+        sizeCell.title = 'From the simulated digest and ligation';
+    } else {
+        sizeCell.textContent = '—';
+        sizeCell.title = 'Known once the assembly has been simulated';
+    }
 
     // Render cassette slots
     renderCassetteSlots();
@@ -248,6 +274,40 @@ function updatePreview() {
     // Update assemble button state
     const assembleBtn = document.getElementById('assembleBtn');
     assembleBtn.disabled = !simulationResult || !simulationResult.success;
+
+    scheduleSimulation();
+}
+
+/**
+ * Run the simulation by itself once a backbone and its cassettes are chosen.
+ *
+ * Simulating writes nothing: it digests and ligates in memory and reports what
+ * would come out. There is no reason to make someone ask for that, and a real
+ * reason not to - while it had not been asked for, the page had no size to
+ * show and used to show a guess instead. Assembling stays a deliberate click,
+ * because that one writes a named plasmid into a library everyone reads.
+ *
+ * Keyed on the selection so a failed simulation is not retried in a loop, and
+ * debounced so picking four cassettes is one request rather than four.
+ */
+let autoSimulateTimer = null;
+let autoSimulateKey = null;
+
+function selectionKey() {
+    if (!selectedBackbone) return '';
+    return selectedBackbone.id + '|' + selectedCassettes
+        .map((c, i) => `${c.id}:${cassetteOrientations[i]}`).join(',');
+}
+
+function scheduleSimulation() {
+    if (!selectedBackbone || selectedCassettes.length === 0) return;
+    const key = selectionKey();
+    if (simulationResult || key === autoSimulateKey) return;
+    clearTimeout(autoSimulateTimer);
+    autoSimulateTimer = setTimeout(() => {
+        autoSimulateKey = key;
+        simulateAssembly();
+    }, 250);
 }
 
 /**
@@ -257,7 +317,7 @@ function renderCassetteSlots() {
     const container = document.getElementById('cassetteSlots');
     container.innerHTML = '';
 
-    for (let i = 0; i < selectedBackbone.slot_count; i++) {
+    for (let i = 0; i < Math.max(slotCount(selectedBackbone), selectedCassettes.length); i++) {
         const cassette = selectedCassettes[i];
         const orientation = cassetteOrientations[i] || 'forward';
         const slot = document.createElement('div');
@@ -364,7 +424,7 @@ async function simulateAssembly() {
     } catch (error) {
         messagesContainer.innerHTML = `
             <div class="compatibility-error">
-                <strong>Simulation Failed:</strong> ${error.message}
+                <strong>Simulation Failed:</strong> ${escapeHtml(error.message)}
             </div>
         `;
         simulationResult = null;
@@ -453,7 +513,7 @@ async function performAssembly() {
     } catch (error) {
         content.innerHTML = `
             <div class="error-state">
-                <div class="error-message">Assembly failed: ${error.message}</div>
+                <div class="error-message">Assembly failed: ${escapeHtml(error.message)}</div>
                 <button class="btn btn-primary" onclick="closeAssemblyResult()">Close</button>
             </div>
         `;
@@ -650,12 +710,13 @@ function renderAssemblyResult(result, bbConc, partData) {
 
     // Generate reaction mix
     const vectorFmol = 40;
-    const insertFmol = 80;
+    // 1:3 acceptor vector : insert molar ratio (MoClo Protocol SOP).
+    const insertFmol = 120;
     const totalVolume = 20;
     const bufferVol = 2;
     const atpVol = 0.2;
     const enzymeVol = 1;
-    const ligaseVol = 0.4;
+    const ligaseVol = 1;
 
     // Calculate DNA volumes
     const backboneSize = selectedBackbone ? selectedBackbone.size : 5000;
@@ -663,10 +724,13 @@ function renderAssemblyResult(result, bbConc, partData) {
 
     let dnaRows = '';
     let totalDnaVol = 0;
+    // Each DNA's volume, mass and stock, to check every one can be pipetted.
+    const dnaChecks = [];
 
     // Backbone row
     const bbVol = backboneNg / bbConc;
     totalDnaVol += bbVol;
+    dnaChecks.push({ name: selectedBackbone ? selectedBackbone.name : 'Backbone', volume: bbVol, ng: backboneNg, conc: bbConc });
     dnaRows += `<tr>
         <td>${escapeHtml(selectedBackbone ? selectedBackbone.name : 'Backbone')} <em>(acceptor vector)</em></td>
         <td>${bbVol.toFixed(2)}</td>
@@ -691,6 +755,7 @@ function renderAssemblyResult(result, bbConc, partData) {
                 const plasmidNg = (insertFmol * pd.size * 660) / 1000000;
                 const vol = plasmidNg / pd.conc;
                 totalDnaVol += vol;
+                dnaChecks.push({ name: part.part_name || 'Part', volume: vol, ng: plasmidNg, conc: pd.conc });
                 // Calculate how much of that mass is actually the insert
                 const insertFraction = insertSize > 0 ? (insertSize / pd.size) : 0;
                 const insertNg = plasmidNg * insertFraction;
@@ -709,6 +774,7 @@ function renderAssemblyResult(result, bbConc, partData) {
             const plasmidNg = (insertFmol * pd.size * 660) / 1000000;
             const vol = plasmidNg / pd.conc;
             totalDnaVol += vol;
+            dnaChecks.push({ name: cassette.name, volume: vol, ng: plasmidNg, conc: pd.conc });
             const insertFraction = cassetteInsertSize > 0 ? (cassetteInsertSize / pd.size) : 0;
             const insertNg = plasmidNg * insertFraction;
             const insertPct = (insertFraction * 100).toFixed(1);
@@ -723,6 +789,21 @@ function renderAssemblyResult(result, bbConc, partData) {
     });
 
     const waterVol = totalVolume - bufferVol - atpVol - enzymeVol - ligaseVol - totalDnaVol;
+
+    // A mix with a volume too small to pipette is shown as an error, not a
+    // table with "0.00 µL" in it.
+    const volumeCheck = ReactionVolumes.checkReaction({
+        totalVolume,
+        reagents: [
+            { name: '10X rCutSmart Buffer', volume: bufferVol },
+            { name: '100 mM ATP', volume: atpVol },
+            { name: enzyme, volume: enzymeVol },
+            { name: 'T4 DNA Ligase', volume: ligaseVol },
+        ],
+        dna: dnaChecks,
+        fixedTotal: bufferVol + atpVol + enzymeVol + ligaseVol,
+        dnaTotal: totalDnaVol,
+    });
 
     content.innerHTML = `
         <div class="alert alert-success">
@@ -749,7 +830,7 @@ function renderAssemblyResult(result, bbConc, partData) {
             <img class="tt-glyph" src="/static/trellis/glyphs/protocol.svg" alt=""> Reaction Mix (${totalVolume} µL)
         </h3>
         <p style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 1rem;">
-            ${levelLabel} assembly using ${enzyme}. 2:1 molar ratio (${insertFmol} fmol insert : ${vectorFmol} fmol vector).
+            ${levelLabel} assembly using ${enzyme}. 1:3 vector:insert molar ratio (${vectorFmol} fmol vector : ${insertFmol} fmol each insert).
             Volume is calculated from total plasmid size since the insert is only a fraction of each plasmid's mass.
         </p>
 
@@ -784,6 +865,7 @@ function renderAssemblyResult(result, bbConc, partData) {
             </div>
         </details>
 
+        ${!volumeCheck.ok ? ReactionVolumes.errorHtml(volumeCheck, { totalVolume, canChangeVolume: false }) : `
         <table style="width: 100%; border-collapse: collapse; font-size: 0.9rem;">
             <thead>
                 <tr style="background: var(--primary-color); color: white;">
@@ -794,7 +876,7 @@ function renderAssemblyResult(result, bbConc, partData) {
                 </tr>
             </thead>
             <tbody>
-                <tr><td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">10x Buffer G</td>
+                <tr><td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">10X rCutSmart Buffer</td>
                     <td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">${bufferVol.toFixed(1)}</td>
                     <td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">1x final</td>
                     <td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">Thermo Fisher</td></tr>
@@ -805,12 +887,12 @@ function renderAssemblyResult(result, bbConc, partData) {
                 ${dnaRows}
                 <tr><td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">${enzyme}</td>
                     <td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">${enzymeVol.toFixed(1)}</td>
-                    <td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">10 units</td>
-                    <td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">Type IIS enzyme</td></tr>
+                    <td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">20 units</td>
+                    <td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">Type IIS enzyme, 20,000 U/mL (NEB)</td></tr>
                 <tr><td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">T4 DNA Ligase</td>
                     <td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">${ligaseVol.toFixed(2)}</td>
-                    <td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">2 units</td>
-                    <td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">Thermo Fisher</td></tr>
+                    <td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">400 units</td>
+                    <td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">400,000 U/mL (NEB)</td></tr>
                 <tr><td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">MQ Water</td>
                     <td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">${waterVol < 0 ? '0.00' : waterVol.toFixed(2)}</td>
                     <td style="padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-color);">—</td>
@@ -824,9 +906,11 @@ function renderAssemblyResult(result, bbConc, partData) {
         </table>
 
         ${waterVol < 0 ? '<div style="background: #fef3c7; border: 1px solid #f59e0b; padding: 0.75rem; border-radius: 0.375rem; margin-top: 1rem; font-size: 0.875rem;"><strong><img class="tt-glyph" src="/static/trellis/glyphs/hazard.svg" alt=""> Warning:</strong> DNA volumes exceed reaction volume! Increase total volume or dilute your DNA.</div>' : ''}
+        `}
 
         <div style="background: #dbeafe; padding: 1rem; border-radius: 0.5rem; margin-top: 1rem; font-size: 0.875rem;">
-            <strong>Thermal cycling:</strong> 60 cycles of 37°C (10 min) / 22°C (10 min), then 37°C (10 min), 65°C (20 min), hold 12°C.
+            <strong>Thermal cycling:</strong> 37°C (20 s), then 30 cycles of 37°C (5 min) / 16°C (5 min),
+            then 37°C (10 min), 50°C (5 min), 80°C (5 min), hold 12°C.
         </div>
 
         <div style="display: flex; gap: 0.75rem; margin-top: 1.5rem; flex-wrap: wrap; align-items: center;">
@@ -952,7 +1036,8 @@ function resetAssembly() {
  */
 function escapeHtml(text) {
     const div = document.createElement('div');
-    div.textContent = text;
+    // A missing value reads as nothing, not as the word "undefined".
+    div.textContent = text == null ? '' : String(text);
     return div.innerHTML;
 }
 

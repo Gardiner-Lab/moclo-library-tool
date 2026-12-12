@@ -24,6 +24,27 @@ class AssemblyError(Exception):
     pass
 
 
+def _contributor_name(owner_id: Optional[str]) -> Optional[str]:
+    """
+    A part's ``contributor`` is a username everywhere else it is written, and the ownership
+    check in the parts API compares it against the session username. Assembly had the owner's
+    id to hand and stored that instead, so an assembled part showed a bare UUID on screen and
+    its own owner failed the check that lets them edit or delete it.
+
+    Falls back to the id when no user matches, so an assembly never fails over a display name.
+    """
+    if not owner_id:
+        return owner_id
+    try:
+        from app.models.user import User
+        user = User.get_by_id(owner_id)
+        if user is not None and user.username:
+            return user.username
+    except Exception:
+        pass
+    return owner_id
+
+
 def backbone_slots(backbone) -> List[Dict[str, Any]]:
     """Resolve a backbone's cassette-insertion slots.
 
@@ -40,6 +61,36 @@ def backbone_slots(backbone) -> List[Dict[str, Any]]:
     if sites and 'slot_number' in sites[0]:
         return sites
     return identify_cassette_slots(sites)
+
+
+def released_level1_insert(array_sequence: str, oh5: str, oh3: str) -> str:
+    """
+    The fragment a BpiI digest of a Level 1 guide plasmid releases.
+
+    An assembled array carries its own Level 0 (BsaI) fusion overhangs,
+    GGAG..CGCT. The released Level 1 insert presents the Level 2 position's
+    overhangs instead, so the Level 0 pair comes off and the Level 2 pair goes
+    on. Written twice before — here and in the Guide Designer's no-backbone
+    branch — which is how one of them kept calling the result Coding.
+    """
+    arr = (array_sequence or '').upper()
+    inner = arr[4:-4] if len(arr) > 8 else arr
+    return f"{oh5}{inner}{oh3}"
+
+
+def l1_unit_name(plasmid_name: str) -> str:
+    """
+    Name the Level 1 unit part made from a Level 1 plasmid.
+
+    Appending "_L1" to a plasmid the designer had already named "<base>_L1"
+    produced "<base>_L1_L1". The suffix is added only when it is not already
+    there, so the pair reads "<base>_L1" (the plasmid you pipette) and
+    "<base>_L1_unit" (the fragment BpiI releases from it).
+    """
+    base = (plasmid_name or '').strip()
+    if base.lower().endswith('_l1'):
+        return f"{base}_unit"
+    return f"{base}_L1_unit"
 
 
 def _chain_cassettes(cassettes: List[Cassette]) -> Cassette:
@@ -105,6 +156,13 @@ def assemble_plasmid(
     # Validate inputs
     if not cassettes:
         raise AssemblyError("At least one cassette is required for assembly")
+
+    # The cassettes the user actually chose. Chaining below replaces them with
+    # one synthetic insert whose id is "id1+id2+id3" and which is never written
+    # to the database, so recording THAT as the plasmid's cassette_ids left the
+    # finished multigene plasmid pointing at a cassette that does not exist.
+    # The plasmid is made of these three, and that is what gets recorded.
+    source_cassettes = list(cassettes)
 
     # A single-slot acceptor with several cassettes: chain them into one insert,
     # sharing each internal 4 bp overhang once (true one-pot MoClo multigene).
@@ -297,7 +355,7 @@ def assemble_plasmid(
         name=name,
         owner_id=owner_id,
         backbone_id=backbone.id,
-        cassette_ids=[c.id for c in cassettes],
+        cassette_ids=[c.id for c in source_cassettes],
         assembled_sequence=assembled_sequence,
         features=merged_features,
         metadata=metadata
@@ -307,20 +365,24 @@ def assemble_plasmid(
     # Create part from the assembled plasmid
     try:
         from app.models.part import Part
-        from app.services.restriction_sites import find_moclo_sites
-        
-        # Find restriction sites in the assembled plasmid to determine overhangs
-        # For Level 1: look for BpiI sites (for Level 2 assembly)
-        # For Level 2: look for BsaI sites (for Level 3 assembly, if applicable)
+        from app.services.restriction_sites import released_fragment, features_in_fragment
+
+        # Digest the finished plasmid with the NEXT level's enzyme and keep what
+        # it releases — that fragment, not the whole circle, is the part.
+        # For Level 1: BpiI (for Level 2 assembly)
+        # For Level 2: BsaI (for Level 3 assembly, if applicable)
         next_enzyme = 'BpiI' if moclo_level == 1 else 'BsaI'
-        sites = find_moclo_sites(assembled_sequence, enzyme=next_enzyme)
-        
-        if len(sites) >= 2:
-            # Extract overhangs from the first and last sites
-            # The plasmid can be used as a part in the next level
-            overhang_5prime = sites[0]['overhang_5prime']
-            overhang_3prime = sites[-1]['overhang_3prime']
-            
+        released = released_fragment(assembled_sequence, enzyme=next_enzyme)
+
+        if released:
+            # The released insert carries its own 4 bp fusion overhangs at both
+            # ends; the recognition sequences stay behind on the backbone. Storing
+            # the whole plasmid instead put the Level 1 backbone AND its BpiI
+            # sites into every Level 2 product assembled from this unit.
+            part_sequence = released['sequence']
+            overhang_5prime = released['overhang_5prime']
+            overhang_3prime = released['overhang_3prime']
+
             # Determine part type based on level
             # Level 1 plasmids become "Coding" parts (transcription units)
             # Level 2+ become "NonCodingOther" (multi-gene constructs)
@@ -345,38 +407,29 @@ def assemble_plasmid(
                 f"Cassettes: {'; '.join(part_components)}."
             )
             
-            # Create the part with features list — only features between the enzyme sites
-            # (the insert region, not backbone features like oriV, AmpR, etc.)
-            insert_start = sites[0]['position']
-            insert_end = sites[-1]['position']
-            
-            # Filter features to only those within the insert region
-            insert_features = []
-            for feat in merged_features:
-                feat_start = feat.get('start', 0)
-                feat_end = feat.get('end', 0)
-                # Feature must be fully or mostly within the insert region
-                if feat_start >= insert_start and feat_end <= insert_end:
-                    insert_features.append(feat)
-                elif feat_start < insert_end and feat_end > insert_start:
-                    # Partially overlapping — include if majority is within insert
-                    overlap = min(feat_end, insert_end) - max(feat_start, insert_start)
-                    feat_length = feat_end - feat_start
-                    if feat_length > 0 and overlap / feat_length > 0.5:
-                        insert_features.append(feat)
-            
+            # Carry the annotation over in the RELEASED INSERT's own coordinates:
+            # a part is drawn and exported from its own sequence, so a feature
+            # left on the backbone (oriV, AmpR, the recognition sites) is dropped
+            # and the rest is shifted to where it sits in the insert.
+            insert_features = features_in_fragment(
+                merged_features, released, len(assembled_sequence)
+            )
+
             new_part = Part.create(
                 name=part_name,
                 part_type=part_type,
-                sequence=assembled_sequence,
+                sequence=part_sequence,
                 overhang_5prime=overhang_5prime,
                 overhang_3prime=overhang_3prime,
-                contributor=owner_id,
+                contributor=_contributor_name(owner_id),
                 lab_source=f"Assembled from {backbone.name}",
                 level=str(moclo_level),
                 comments=assembly_lineage,
                 features=insert_features,
-                plasmid_id=plasmid.id
+                plasmid_id=plasmid.id,
+                # Full size of the plasmid this part is supplied in, for the
+                # reaction calculator (see assemble_level1_guide_plasmid).
+                size=len(assembled_sequence)
             )
             
             # Store reference to the part in plasmid metadata
@@ -423,25 +476,19 @@ def _assemble_sequence(
     if backbone_slots and 'insertion_start' not in backbone_slots[0]:
         # Simplified assembly: just concatenate cassette sequences (minus overhangs)
         # This works for single-slot backbones
-        cassette_inserts = []
-        for cassette, orientation in zip(cassettes, orientations):
-            cassette_seq = cassette.assembled_sequence
-            
-            # Reverse complement if needed
-            if orientation == 'reverse':
-                cassette_seq = reverse_complement(cassette_seq)
-            
-            # Remove overhangs (first 4 and last 4 bases)
-            if len(cassette_seq) > 8:
-                cassette_inserts.append(cassette_seq[4:-4])
-            else:
-                cassette_inserts.append(cassette_seq)
-        
-        # For single-slot backbones, insert at the middle
-        # This is a simplified approach - in reality, we'd need the actual restriction site positions
+        # This branch cannot know where the slot is, so it inserts at the
+        # midpoint of the backbone — an invented position, kept only because
+        # hand-built fixtures without a clean site pair reach it. The TRIM is
+        # not invented, though, and it was written out a third time here. It
+        # goes through the one splice like everything else, with a zero-width
+        # window at the midpoint standing in for the slot.
+        bare = {'insertion_start': 0, 'insertion_end': 0}
+        cassette_inserts = [
+            splice_into_slot('', cassette.assembled_sequence, bare, orientation)[0]
+            for cassette, orientation in zip(cassettes, orientations)
+        ]
         insert_pos = len(sequence) // 2
-        assembled = sequence[:insert_pos] + ''.join(cassette_inserts) + sequence[insert_pos:]
-        return assembled
+        return sequence[:insert_pos] + ''.join(cassette_inserts) + sequence[insert_pos:]
     
     # Sort cassettes by slot position (reverse order for proper insertion)
     cassette_slot_orientation_tuples = sorted(
@@ -463,58 +510,80 @@ def _assemble_sequence(
     return sequence
 
 
+def splice_into_slot(
+    backbone_seq: str,
+    insert_seq: str,
+    slot_info: Dict[str, Any],
+    orientation: str = 'forward',
+) -> Tuple[str, int]:
+    """
+    Ligate an insert into a digested acceptor's slot. This is THE splice: every
+    path that builds a plasmid comes through here.
+
+    It used to be written twice. `_insert_cassette_at_slot` dropped the insert's
+    own overhangs before splicing; `assemble_level1_guide_plasmid` did not, so
+    every Level 1 guide plasmid the CRISPR designer made carried each 4 bp
+    fusion scar twice (GGAGGGAG, CGCTCGCT) and came out 8 bp too long. Two
+    implementations of one operation drifted for months because nothing forced
+    them to agree. One function now does it, and both callers use it.
+
+    The arithmetic: each fusion scar exists ONCE in the ligated product, and the
+    retained backbone already carries both of them — ``backbone_seq[:start]``
+    ends with the slot's 5' scar and ``backbone_seq[end:]`` begins with its 3'.
+    A stored insert carries its own copies at its ends, because a MoClo part or
+    cassette is the fragment its enzyme releases, overhangs included. So the
+    insert contributes its body and the backbone contributes the scars.
+
+    The insert's ends are dropped only when they are in fact the scars this slot
+    retains. If they disagree, the insert does not belong in this slot, and
+    quietly shaving 4 bp off each end would hide that rather than reveal it.
+    When the slot dict carries no overhangs — the older positional fallback,
+    which cannot answer the question — the MoClo convention is trusted and the
+    ends are dropped, which is what this code always did.
+
+    Returns:
+        (assembled_sequence, trimmed) where `trimmed` is how many bases came off
+        the insert's 5' end, 0 or 4. Callers need it to offset the insert's
+        feature coordinates, which are relative to the untrimmed insert.
+    """
+    from app.services.restriction_sites import reverse_complement
+
+    start = slot_info['insertion_start']
+    end = slot_info['insertion_end']
+
+    seq = (insert_seq or '').upper()
+    if orientation == 'reverse':
+        seq = reverse_complement(seq)
+
+    oh5 = (slot_info.get('overhang_5prime') or '').upper()
+    oh3 = (slot_info.get('overhang_3prime') or '').upper()
+    known = bool(oh5 and oh3)
+    trimmed = 0
+    if len(seq) > 8 and (not known or (seq.startswith(oh5) and seq.endswith(oh3))):
+        seq = seq[4:-4]
+        trimmed = 4
+
+    if end < start:
+        # The dropout runs through the origin at this rotation of the acceptor,
+        # so the retained backbone is the one contiguous piece between the two
+        # cuts and the product is simply that plus the insert. A plasmid has no
+        # first base, so this is the same molecule as the ordinary case, set
+        # down starting somewhere else.
+        return backbone_seq[end:start] + seq, trimmed
+
+    return backbone_seq[:start] + seq + backbone_seq[end:], trimmed
+
+
 def _insert_cassette_at_slot(
     backbone_seq: str,
     cassette: Cassette,
     slot_info: Dict[str, Any],
     orientation: str = 'forward'
 ) -> str:
-    """
-    Insert a cassette sequence at a specific slot in the backbone.
-    
-    In Golden Gate assembly:
-    1. The restriction sites are removed during digestion
-    2. The cassette sequence (without its overhangs) is inserted
-    3. The overhangs ligate to the backbone overhangs
-    4. Cassette can be inserted in forward or reverse complement orientation
-    
-    Args:
-        backbone_seq: Current backbone sequence
-        cassette: Cassette to insert
-        slot_info: Slot information dictionary
-        orientation: 'forward' or 'reverse' orientation
-        
-    Returns:
-        Modified sequence with cassette inserted
-    """
-    from app.services.restriction_sites import reverse_complement
-    
-    insertion_start = slot_info['insertion_start']
-    insertion_end = slot_info['insertion_end']
-    
-    # Get cassette sequence
-    cassette_seq = cassette.assembled_sequence
-    
-    # Reverse complement if needed
-    if orientation == 'reverse':
-        cassette_seq = reverse_complement(cassette_seq)
-    
-    # In MoClo, the overhangs are the first 4 and last 4 bases
-    # These will be removed during Golden Gate assembly
-    if len(cassette_seq) > 8:
-        cassette_insert = cassette_seq[4:-4]
-    else:
-        cassette_insert = cassette_seq
-    
-    # Build new sequence:
-    # [backbone before slot] + [cassette without overhangs] + [backbone after slot]
-    new_sequence = (
-        backbone_seq[:insertion_start] +
-        cassette_insert +
-        backbone_seq[insertion_end:]
-    )
-    
-    return new_sequence
+    """Insert a cassette at a slot. A thin name over `splice_into_slot`."""
+    assembled, _ = splice_into_slot(
+        backbone_seq, cassette.assembled_sequence, slot_info, orientation)
+    return assembled
 
 
 def _merge_features(
@@ -1021,6 +1090,7 @@ def assemble_level1_guide_plasmid(
     sub_parts: Optional[List[Dict[str, Any]]] = None,
     guide_cassette_name: Optional[str] = None,
     array_features: Optional[List[Dict[str, Any]]] = None,
+    level0_part_ids: Optional[List[str]] = None,
 ) -> FinalPlasmid:
     """
     Assemble a Level 1 guide plasmid by splicing a tRNA-sgRNA guide array into a
@@ -1045,6 +1115,8 @@ def assemble_level1_guide_plasmid(
         l2_overhang_5prime / l2_overhang_3prime: canonical Level 2 fusion
             overhangs for `position` (from L2_POSITION_OVERHANGS).
         sub_parts: optional Level 0 breakdown to carry onto the Level 1 part.
+        level0_part_ids: ids of the Level 0 guide modules this array was built
+            from, so the array can be registered as a real Cassette.
         guide_cassette_name: optional source cassette name for lineage.
 
     Returns:
@@ -1071,18 +1143,21 @@ def assemble_level1_guide_plasmid(
             f"Level 1 acceptor '{backbone.name}' has an unusable cloning slot window."
         )
 
-    # Splice the array body into the acceptor dropout window. The retained
-    # backbone keeps its two 4 bp fusion-scar overhangs (slot_5/slot_3); the
-    # array body replaces the dropout between them.
-    body = (array_sequence or '').upper()
-    assembled = bb[:start] + body + bb[end:]
+    # Splice the array body into the acceptor dropout window, through the one
+    # splice every assembly path uses. This path having had its own copy is why
+    # each fusion scar was written twice here and every Level 1 guide plasmid
+    # came out 8 bp too long; see `splice_into_slot` for the arithmetic.
+    assembled, trimmed = splice_into_slot(bb, array_sequence, slot)
+    body_len = len(assembled) - len(bb[:start]) - len(bb[end:])
 
     # Build GenBank-readable feature annotations for the Level 1 plasmid:
     # (a) backbone features, with any feature after the splice shifted by the
-    #     length change (len(body) - dropout length), and features inside the
+    #     length change (spliced body - dropout length), and features inside the
     #     excised dropout window dropped;
-    # (b) the guide-array features, offset to the insertion start.
-    delta = len(body) - (end - start)
+    # (b) the guide-array features, offset to the insertion start. Array
+    #     coordinates are relative to the UNtrimmed array, so the offset loses
+    #     whatever was trimmed from its 5' end.
+    delta = body_len - (end - start)
     merged_features = []
     for f in (backbone.features or []):
         try:
@@ -1097,11 +1172,14 @@ def assemble_level1_guide_plasmid(
         # features overlapping the excised dropout are removed (replaced by insert)
     for f in (array_features or []):
         try:
-            fs = int(f.get('start', 0)) + start
-            fe = int(f.get('end', 0)) + start
+            fs = int(f.get('start', 0)) + start - trimmed
+            fe = int(f.get('end', 0)) + start - trimmed
         except (TypeError, ValueError):
             continue
         if fe <= fs:
+            continue
+        # A feature lying wholly in a trimmed overhang has nowhere to go.
+        if fe <= start or fs >= start + body_len:
             continue
         merged_features.append({
             'type': f.get('type', 'misc_feature'),
@@ -1124,14 +1202,50 @@ def assemble_level1_guide_plasmid(
         'l2_position': position,
     }
 
-    # FinalPlasmid.create requires a non-empty cassette_ids list. The guide array
-    # is a single spliced unit rather than a stored multi-part Cassette, so we
-    # reference a nominal id and carry the Level 0 breakdown via cassette_details
-    # (the shape the plasmid detail / strategy renderer consumes).
-    nominal_cassette_id = f"guide-array-pos{position}"
+    # Register the guide array as a real Cassette, the same record every other
+    # assembly path produces.
+    #
+    # This used to store a nominal id ("guide-array-pos2") that resolved to no
+    # row at all, with the breakdown carried only in cassette_details. The
+    # plasmid detail view coped, but nothing else did: the Plasmid Assembly page
+    # offers `Cassette.get_by_owner`, so a guide unit built here could never be
+    # picked to build a Level 2 by hand — the designer's own internal Level 2
+    # route was the only way to use it, and the library held plasmids pointing
+    # at cassettes that did not exist.
+    #
+    # The array IS a Level 1 cassette: the Level 0 guide modules, ligated, with
+    # its BsaI fusion overhangs at the ends. Writing it down as one costs
+    # nothing and makes the designer's output ordinary.
+    cassette_name = guide_cassette_name or name
+    guide_cassette = None
+    if level0_part_ids:
+        try:
+            guide_cassette = Cassette.create(
+                name=f"{cassette_name}_array",
+                owner_id=owner_id,
+                part_ids=list(level0_part_ids),
+                assembled_sequence=(array_sequence or '').upper(),
+                level='1',
+                parts_metadata=sub_parts or None,
+            )
+        except Exception as e:  # noqa: BLE001
+            import logging
+            logging.warning(f"Could not register the guide array as a cassette: {e}")
+
+    # Without the Level 0 part ids there is nothing honest to point at, and
+    # FinalPlasmid.create requires a non-empty list, so the nominal id remains
+    # as a last resort rather than as the normal path. It also remains for a
+    # single-guide design: Cassette.create requires at least two parts, and a
+    # one-module array has one. Say so in the metadata rather than leave a
+    # reader wondering why this plasmid names a cassette that is not there.
+    cassette_id = guide_cassette.id if guide_cassette else f"guide-array-pos{position}"
+    if guide_cassette is None:
+        metadata['cassette_record'] = (
+            'none — a single Level 0 module is not a cassette (two parts minimum), '
+            'so this id is nominal and the breakdown is in cassette_details')
     metadata['cassette_details'] = [{
-        'cassette_id': nominal_cassette_id,
-        'cassette_name': (guide_cassette_name or name),
+        'cassette_id': cassette_id,
+        'cassette_name': cassette_name,
         'cassette_level': '1',
         'parts': sub_parts or [],
     }]
@@ -1140,7 +1254,7 @@ def assemble_level1_guide_plasmid(
         name=name,
         owner_id=owner_id,
         backbone_id=backbone.id,
-        cassette_ids=[nominal_cassette_id],
+        cassette_ids=[cassette_id],
         assembled_sequence=assembled,
         features=merged_features,
         metadata=metadata,
@@ -1169,14 +1283,10 @@ def assemble_level1_guide_plasmid(
     # part's real sequence ends (arbitrary backbone coordinates) disagree with
     # its declared fusion overhangs, so Level 2 chaining used the wrong 4 bp and
     # produced an invalid cassette.
-    #
-    # The assembled array body carries its own Level 0 (BsaI) fusion overhangs
-    # (GGAG .. CGCT) at its ends. The released Level 1 insert replaces those L0
-    # overhangs with the Level 2 position overhangs, so:
-    #     part_sequence = l2_oh5 + array_body[4:-4] + l2_oh3
-    arr = (array_sequence or '').upper()
-    inner = arr[4:-4] if len(arr) > 8 else arr
-    part_sequence = f"{l2_overhang_5prime}{inner}{l2_overhang_3prime}"
+    # The arithmetic — swapping the array's Level 0 overhangs for the position's
+    # Level 2 pair — lives in released_level1_insert().
+    part_sequence = released_level1_insert(
+        array_sequence, l2_overhang_5prime, l2_overhang_3prime)
 
     # Array features are expressed relative to the array sequence (which starts
     # with a 4 bp L0 overhang). In the released part the body is shifted left by
@@ -1202,22 +1312,34 @@ def assemble_level1_guide_plasmid(
             'start': fs, 'end': fe, 'strand': f.get('strand', 1),
         })
 
-    part_name = f"{name}_L1"
+    part_name = l1_unit_name(name)
     try:
         l1_part = Part.create(
             name=part_name,
-            part_type='Coding',
+            # A tRNA-sgRNA array transcribes guide RNA; it has no reading frame.
+            # Calling it Coding was the same mislabel that made the library
+            # repair want to digest a non-coding part with the wrong enzyme, and
+            # it disagreed with this unit's own Level 0 modules, which are
+            # NonCodingOther.
+            part_type='NonCodingOther',
             sequence=part_sequence,
             overhang_5prime=l2_overhang_5prime,
             overhang_3prime=l2_overhang_3prime,
             lab_source=f"Assembled from {backbone.name}",
-            contributor=owner_id,
+            contributor=_contributor_name(owner_id),
             description=f"Level 1 tRNA-sgRNA guide unit (position {position})",
             level='1',
             unit='gRNA-array',
             comments=comments,
             plasmid_id=plasmid.id,
             features=part_features,
+            # The part's `sequence` is only the BpiI-released insert, but the
+            # reaction calculator needs the size of the whole plasmid this unit
+            # is supplied in (you pipette the circular Level 1 plasmid; 1 mol
+            # plasmid = 1 mol insert). Without this the calculator fell back to
+            # "insert + 2500 bp guess" and reported a size that did not match
+            # the Level 1 construct.
+            size=len(assembled),
         )
         plasmid.metadata['created_part_id'] = l1_part.id
         plasmid.update()

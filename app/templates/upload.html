@@ -53,6 +53,25 @@
                 <div id="partTypeError" class="error-message"></div>
             </div>
 
+            <!-- MoClo Level -->
+            <div class="form-group">
+                <label for="partLevel">MoClo Level <span class="optional">(optional)</span></label>
+                <select
+                    id="partLevel"
+                    name="level"
+                    class="form-control"
+                >
+                    <option value="">Not specified</option>
+                    <option value="0">Level 0 (basic part, BsaI flanked)</option>
+                    <option value="1">Level 1 (transcription unit, BpiI flanked)</option>
+                    <option value="2">Level 2 (multigene construct)</option>
+                </select>
+                <div class="form-help">
+                    Sets where the part is offered: only Level 1 parts can be picked as the Cas nuclease
+                    or marker in the CRISPR Designer, and the Parts Browser filters by this.
+                </div>
+            </div>
+
             <!-- DNA Sequence -->
             <div class="form-group">
                 <label for="sequence">DNA Sequence <span class="required">*</span></label>
@@ -86,7 +105,8 @@
                     required
                 >
                 <div class="form-help">
-                    Exactly 4 DNA bases (A, T, C, G)
+                    Exactly 4 DNA bases (A, T, C, G). Taken from the start of the sequence as you
+                    type it; change it here if the part does not begin with its overhang.
                 </div>
                 <div id="overhang5primeError" class="error-message"></div>
             </div>
@@ -105,7 +125,8 @@
                     required
                 >
                 <div class="form-help">
-                    Exactly 4 DNA bases (A, T, C, G)
+                    Exactly 4 DNA bases (A, T, C, G). Taken from the end of the sequence as you
+                    type it; change it here if the part does not end with its overhang.
                 </div>
                 <div id="overhang3primeError" class="error-message"></div>
             </div>

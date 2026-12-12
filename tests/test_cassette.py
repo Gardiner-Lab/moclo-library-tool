@@ -52,7 +52,7 @@ def sample_parts(temp_db, sample_user):
     part1 = Part.create(
         name='Promoter Part',
         part_type='NonCodingPromoter',
-        sequence='ATCGATCGATCG',
+        sequence='AATGATCGATCGATCGGCTT',
         overhang_5prime='AATG',
         overhang_3prime='GCTT',
         lab_source='Test Lab',
@@ -62,7 +62,7 @@ def sample_parts(temp_db, sample_user):
     part2 = Part.create(
         name='Coding Part',
         part_type='Coding',
-        sequence='GCTTCGATCGAT',
+        sequence='GCTTCGATCGATTTAA',
         overhang_5prime='GCTT',
         overhang_3prime='TTAA',
         lab_source='Test Lab',
@@ -72,7 +72,7 @@ def sample_parts(temp_db, sample_user):
     part3 = Part.create(
         name='Terminator Part',
         part_type='NonCodingTerminator',
-        sequence='TTAACGATCGAT',
+        sequence='TTAACGATCGATCGTA',
         overhang_5prime='TTAA',
         overhang_3prime='CGTA',
         lab_source='Test Lab',
@@ -526,7 +526,7 @@ def test_cassette_with_many_parts(temp_db, sample_user):
         part = Part.create(
             name=f'Part {i}',
             part_type='Coding',
-            sequence='ATCGATCGATCG',
+            sequence='AATGATCGATCGATCGGCTT',
             overhang_5prime='AATG',
             overhang_3prime='GCTT',
             lab_source='Test Lab',

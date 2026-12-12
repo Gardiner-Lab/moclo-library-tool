@@ -38,7 +38,27 @@ class Database:
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row  # Enable column access by name
         try:
+            # Every write in this app passes through here, which makes it the
+            # one place a write that empties the library can be noticed while
+            # it is still happening. Nightly backups are the right thing and
+            # are not enough on their own: a table emptied at 10am is invisible
+            # until someone looks, and by then the newest backup can be the
+            # damaged one.
+            from app.services import lost_entries
+            try:
+                before = lost_entries.table_counts(conn)
+            except Exception:  # noqa: BLE001 - never let the guard break a write
+                before = {}
+
             yield conn
+
+            if before:
+                try:
+                    lost_entries.spill(conn, before)
+                except Exception:  # noqa: BLE001
+                    import logging
+                    logging.getLogger(__name__).exception(
+                        'shrink guard failed; the write itself is unaffected')
             conn.commit()
         except Exception:
             conn.rollback()
@@ -237,6 +257,13 @@ class Database:
             """)
         except Exception:
             pass
+
+        # Who sees what in the library, inside the suite: reference records and
+        # chair groups sharing their library (app/services/library_access.py).
+        from app.services import library_access
+        library_access.ensure_schema(cursor)
+        library_access.mark_plant_kit(cursor)
+        library_access.mark_demo_kit(cursor)
 
     def _create_indexes(self, cursor):
         """

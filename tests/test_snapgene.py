@@ -67,7 +67,8 @@ def signed_in(client):
 
 def test_a_part_downloads_as_genbank_or_snapgene(client):
     signed_in(client)
-    part = Part.create(name='pTest promoter', part_type='NonCodingPromoter', sequence=random_dna(90),
+    part = Part.create(name='pTest promoter', part_type='NonCodingPromoter',
+                       sequence='GGAG' + random_dna(90) + 'TACT',
                        overhang_5prime='GGAG', overhang_3prime='TACT', lab_source='Lab', contributor='alice')
     gb = client.get(f'/api/parts/{part.id}/download/genbank')
     assert gb.status_code == 200 and gb.headers['Content-Disposition'].endswith('.gb')
