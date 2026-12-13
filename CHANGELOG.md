@@ -999,8 +999,6 @@ About page.
 
 ## [Unreleased]
 
-## [1.29.0] - 2026-12-13
-
 ### Planned
 - Database schema and models (Task 2)
 - Core business logic services (Task 3)
