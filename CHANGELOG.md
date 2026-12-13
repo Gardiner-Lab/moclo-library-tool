@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.29.0] - 2026-12-13
 ### Added
 - **Keyboard shortcuts to move between the tools**, for a macropad or the keyboard: Ctrl+Shift+1 to
   Ctrl+Shift+9 open the suite's tools in the order of the icons in the top bar, Ctrl+Shift+0 the suite's front
@@ -996,6 +998,8 @@ About page.
 - 7.6: All necessary dependencies included
 
 ## [Unreleased]
+
+## [1.29.0] - 2026-12-13
 
 ### Planned
 - Database schema and models (Task 2)
