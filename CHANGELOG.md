@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.30.0] - 2026-12-16
+### Fixed
+- **The reaction calculator doses dummies and end-linkers on the whole plasmid, not the fragment.**
+  A MoClo dummy was calculated as 23 bp and an end-linker as 34 bp — the fusion sequence the enzyme
+  releases — instead of the plasmid you actually pipette, so a reaction got about a hundred and
+  ninetieth of the DNA it needed, and at an ordinary miniprep concentration the mix came out as
+  volumes too small to pipette. The fillers now carry their real sizes, measured from the Addgene
+  sequences of the MoClo toolkit (the seven dummies 4,368 bp, the end-linkers 3,317 to 3,323 bp),
+  and libraries that already hold them have those sizes written in on startup. Nothing on the way
+  to the calculator substitutes an insert length for a plasmid size any more: the assembly
+  strategy, the saved reactions on the dashboard, the Level 2 layout and the concentration form all
+  carry the plasmid size and whether it is the library's own number or an estimate. Plasmids
+  assembled before this fix had the wrong number frozen into their record; it is worked out again
+  when the plasmid is read, so their strategy and calculator show the right size without
+  reassembling anything.
+- **A size the library does not hold is asked for, not invented.** Where a part's plasmid size is
+  unknown the calculator leaves the field empty and says "not on record" rather than filling in a
+  guess or a zero, and it names the fragment it cannot size instead of asking to "fill in all
+  fragments". A size under 1,000 bp now asks for confirmation before calculating, since a MoClo
+  part that small is an insert, not the plasmid it is supplied in. An estimated size is marked
+  *approx.* wherever it is shown.
+
 ## [1.29.0] - 2026-12-13
 ### Added
 - **Keyboard shortcuts to move between the tools**, for a macropad or the keyboard: Ctrl+Shift+1 to

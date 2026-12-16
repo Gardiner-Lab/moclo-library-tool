@@ -1959,6 +1959,13 @@
         row.className = 'dna-fragment-row';
         const name = prefill.name != null ? String(prefill.name) : '';
         const size = (prefill.size != null && prefill.size > 0) ? prefill.size : '';
+        // What the number is, said plainly beside it: the whole plasmid you
+        // pipette, and whether its size is the library's or an estimate.
+        const sizeNote = size === ''
+            ? '<span class="text-muted" title="No plasmid size on record for this part — look it up and type it in">not on record</span>'
+            : (prefill.size_recorded === false
+                ? '<span class="text-muted" title="Estimated as the insert plus a typical MoClo backbone">estimated</span>'
+                : '');
         const insertSel = prefill.role === 'vector' ? '' : ' selected';
         const vectorSel = prefill.role === 'vector' ? ' selected' : '';
         row.innerHTML = `
@@ -1967,8 +1974,9 @@
                 <input type="text" class="frag-name" value="${escapeAttr(name)}" placeholder="Part name">
             </div>
             <div class="frag-field">
-                <label>Size (bp)</label>
+                <label>Size (bp) <small class="text-muted">whole plasmid</small></label>
                 <input type="number" class="frag-size" value="${size}" min="100" placeholder="bp">
+                <small class="frag-size-note">${sizeNote}</small>
             </div>
             <div class="frag-field">
                 <label>Concentration (ng/µL)</label>
@@ -2058,6 +2066,8 @@
         // Gather DNA fragments
         const rows = document.querySelectorAll('.dna-fragment-row');
         const fragments = [];
+        const missing = [];
+        const suspiciousSizes = [];
         let valid = true;
 
         rows.forEach(row => {
@@ -2067,9 +2077,19 @@
             const role = row.querySelector('.frag-role').value;
 
             if (!size || !conc) {
+                // Name the row. A missing size used to fail as one anonymous
+                // "fill in all fragments", which is no help when the size is
+                // missing precisely because the library does not hold it.
+                missing.push(name);
                 valid = false;
                 return;
             }
+            // A MoClo part is supplied as a plasmid of some thousands of bp.
+            // A few dozen is the insert the enzyme releases, and dosing on it
+            // puts ~1/100th of the DNA in the tube — the failure this guard
+            // exists to stop, after dummies and end-linkers were calculated at
+            // 23 and 34 bp.
+            if (size < 1000) suspiciousSizes.push(name + ' (' + size + ' bp)');
 
             const fmol = role === 'vector' ? vectorFmol : insertFmol;
             // ng = (fmol * bp * 660) / 1,000,000
@@ -2080,8 +2100,19 @@
         });
 
         if (!valid) {
-            alert('Please fill in size and concentration for all DNA fragments.');
+            alert('Size and concentration are needed for every fragment. Missing for: '
+                  + missing.join(', ') + '.');
             return;
+        }
+        if (suspiciousSizes.length) {
+            const go = confirm(
+                'These sizes look like insert lengths, not whole plasmids: '
+                + suspiciousSizes.join(', ') + '.\n\n'
+                + 'The calculator needs the size of the circular plasmid you pipette '
+                + '(a MoClo dummy is 23 bp of fusion sequence in a 4,368 bp plasmid). '
+                + 'Calculating on an insert length gives far too little DNA.\n\n'
+                + 'Calculate anyway?');
+            if (!go) return;
         }
 
         // Fixed reagent volumes (for 20 µL scaled)

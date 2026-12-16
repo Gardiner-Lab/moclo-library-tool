@@ -1239,17 +1239,22 @@ def _part_l2_position(part) -> Optional[int]:
 def _part_plasmid_size(part) -> Optional[int]:
     """
     Size of the WHOLE plasmid a part is supplied in, for the reaction
-    calculator. The Part model works this out (see Part.plasmid_size); this
-    keeps working for anything part-shaped that is not a Part.
+    calculator. One rule, held in `services/plasmid_size.py`, for a Part and
+    for anything else part-shaped alike.
     """
-    getter = getattr(part, 'plasmid_size', None)
-    if callable(getter):
-        return getter()
-    # Anything that is not a Part model still gets the SAME rule, from the one
-    # place that holds it, rather than a second copy of `n + 2500` that is free
-    # to drift away from the first.
-    from app.services.plasmid_size import plasmid_size as _resolve
+    from app.services.plasmid_size import of_part as _resolve
     return _resolve(part).size
+
+
+def _part_plasmid_size_is_recorded(part) -> bool:
+    """Whether that size is one the library holds, rather than the estimate.
+
+    It travels beside the number all the way to the reaction table, because an
+    estimate shown as a fact is how a 141 bp guide module was read as a 2.6 kb
+    plasmid.
+    """
+    from app.services.plasmid_size import of_part as _resolve
+    return _resolve(part).recorded
 
 
 _UUID_RE = _re.compile(
@@ -1340,6 +1345,7 @@ def plan_level2_components(selected_parts, fillers):
                        'display_name': _part_display_name(part),
                        'plasmid_id': getattr(part, 'plasmid_id', None),
                        'size': _part_plasmid_size(part),
+                       'size_recorded': _part_plasmid_size_is_recorded(part),
                        'insert_length': len(part.sequence) if getattr(part, 'sequence', None) else None})
 
     # Close the ring with the end-linker whose 5' overhang matches the last
@@ -1354,6 +1360,7 @@ def plan_level2_components(selected_parts, fillers):
                    'display_name': _part_display_name(endlinker),
                    'plasmid_id': getattr(endlinker, 'plasmid_id', None),
                    'size': _part_plasmid_size(endlinker),
+                   'size_recorded': _part_plasmid_size_is_recorded(endlinker),
                    'insert_length': len(endlinker.sequence) if getattr(endlinker, 'sequence', None) else None})
     warnings.append(f"Auto-added {endlinker.name} to close the Level 2 ring (-> GGGA).")
 

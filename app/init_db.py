@@ -469,6 +469,11 @@ def _ensure_moclo_fillers():
                 level=entry.get('level', '1'),
                 unit=entry.get('unit'),
                 plasmid_id=entry.get('plasmid_id'),
+                # The WHOLE plasmid, which is what you pipette and what the
+                # reaction calculator needs. Without it a dummy was read as its
+                # 23 bp of fusion sequence and an end-linker as 34 bp, and the
+                # reaction was dosed on a number ~150x too small.
+                size=entry.get('size'),
             )
             created += 1
         except Exception as e:  # noqa: BLE001
@@ -478,6 +483,49 @@ def _ensure_moclo_fillers():
         logger.info(f"Seeded {created} MoClo filler part(s) (dummies/end-linkers)")
     else:
         logger.info("MoClo filler parts already present")
+
+    _backfill_filler_sizes(manifest)
+
+
+def _backfill_filler_sizes(manifest: Dict[str, Any]) -> None:
+    """
+    Give the fillers already in the library their plasmid size.
+
+    They were seeded without one, so every library that has run this tool holds
+    dummies and end-linkers whose only size is their 22-34 bp of fusion
+    sequence. Re-seeding cannot repair them: seeding only ever creates. So the
+    manifest's size is written onto the rows that have none, matched on
+    `plasmid_id` (pICH54011 and the rest), and a size someone recorded by hand
+    is left alone.
+    """
+    from app.models.parts_database import get_parts_database
+
+    sizes = {entry.get('plasmid_id'): entry.get('size')
+             for entry in (manifest.get('dummies', []) + manifest.get('endlinkers', []))
+             if entry.get('plasmid_id') and entry.get('size')}
+    if not sizes:
+        return
+
+    try:
+        db = get_parts_database()
+        with db.get_connection() as conn:
+            cursor = conn.cursor()
+            repaired = 0
+            for plasmid_id, size in sizes.items():
+                cursor.execute(
+                    """
+                    UPDATE parts SET size = ?
+                     WHERE plasmid_id = ?
+                       AND LOWER(COALESCE(unit, '')) IN ('dummy', 'endlinker')
+                       AND (size IS NULL OR size = '' OR CAST(size AS INTEGER) < 1)
+                    """,
+                    (size, plasmid_id),
+                )
+                repaired += cursor.rowcount or 0
+        if repaired:
+            logger.info(f"Recorded the plasmid size of {repaired} MoClo filler part(s)")
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"Could not backfill MoClo filler plasmid sizes: {e}")
 
 
 def initialize_with_seed_data(db_path: str, seed_file: Optional[str] = None):

@@ -750,7 +750,11 @@ function buildStrategyFragments(plasmid) {
             rows.forEach(r => {
                 fragments.push({
                     name: r.part_name || 'Part',
-                    size: r.size || r.sequence_length || 0,
+                    // The whole plasmid. Never sequence_length: that is the
+                    // insert the enzyme releases (23 bp for a MoClo dummy),
+                    // and this number is pipetted as plasmid.
+                    size: r.size || null,
+                    size_recorded: r.size_recorded,
                     role: 'insert',
                     part_type: r.part_type || '',
                     level: r.level,
@@ -804,7 +808,11 @@ function renderMocloStrategy(plasmid) {
                 <td>${nameWithPid}</td>
                 <td>${roleTag}</td>
                 <td>${escapeHtml(typeLabel[f.part_type] || f.part_type || '')}</td>
-                <td style="text-align:right;">${f.size ? f.size + ' bp' : '—'}</td>
+                <td style="text-align:right;">${f.size
+                    ? f.size + ' bp' + (f.size_recorded === false
+                        ? ' <span class="text-muted" title="Estimated: the library does not hold this plasmid\'s size">approx.</span>'
+                        : '')
+                    : '<span class="text-muted" title="No plasmid size for this part — the reaction cannot be worked out from it">size unknown</span>'}</td>
                 <td><code>${oh}</code></td>
             </tr>`;
     });
@@ -820,8 +828,9 @@ function renderMocloStrategy(plasmid) {
             <h3>MoClo Assembly Strategy</h3>
             <p class="text-muted" style="margin-top:-0.25rem;">
                 ${escapeHtml(strat.enzyme)} assembly${strat.level_label ? ' · ' + escapeHtml(strat.level_label) : ''}
-                — 1 acceptor vector + ${insertCount} insert fragment(s). Each part is supplied as its own plasmid;
-                sizes shown are the fragment/insert sizes.
+                — 1 acceptor vector + ${insertCount} insert fragment(s). Each part is supplied as its own plasmid,
+                and the size shown is that whole plasmid — what you pipette, and what the reaction calculator
+                needs. A size marked <em>approx.</em> is an estimate, not a size the library holds.
             </p>
             <table class="strategy-table">
                 <thead>
@@ -862,7 +871,11 @@ async function savePlasmidToDashboard(plasmidId) {
                 level: strat.moclo_level === 1 ? '1' : '2',
                 enzyme: strat.enzyme,
                 fragments: strat.fragments.map(f => ({
-                    name: f.name, size: f.size || 0,
+                    // Saved as null when unknown, not 0: a saved reaction is
+                    // re-opened in the calculator months later, and 0 bp there
+                    // is a silent zero dose rather than a question.
+                    name: f.name, size: f.size || null,
+                    size_recorded: f.size_recorded,
                     role: f.role === 'vector' ? 'vector' : 'insert',
                 })),
             }],
@@ -894,7 +907,10 @@ function sendStrategyToCalculator(plasmidId) {
         enzyme: strat.enzyme,
         fragments: strat.fragments.map(f => ({
             name: f.name,
-            size: f.size || 0,
+            // null, not 0, when it is not known: the calculator names a
+            // fragment it cannot size instead of dosing it at zero.
+            size: f.size || null,
+            size_recorded: f.size_recorded,
             role: f.role === 'vector' ? 'vector' : 'insert',
         })),
     };

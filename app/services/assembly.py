@@ -259,6 +259,7 @@ def _capture_parts_metadata(
     import re
     from app.services.translation import translate_sequence, find_start_codons
     from app.services.compatibility import oriented_overhangs
+    from app.services.plasmid_size import of_part as _plasmid_size_of_part
 
     if orientations is None:
         orientations = ['forward'] * len(parts)
@@ -281,7 +282,9 @@ def _capture_parts_metadata(
         
         part_start = current_pos
         part_end = current_pos + part_length
-        
+
+        supplied_in = _plasmid_size_of_part(part)
+
         entry = {
             'part_id': part.id,
             'part_name': part.name,
@@ -296,7 +299,14 @@ def _capture_parts_metadata(
             'position_end': part_end,
             'level': part.level,
             'source_vector': part.plasmid_id if hasattr(part, 'plasmid_id') else None,
-            'size': part.size if hasattr(part, 'size') else None,
+            # The WHOLE plasmid the part is supplied in, not the `size` column:
+            # a part whose column is empty (every MoClo dummy and end-linker was
+            # seeded that way) left the snapshot with no size at all, and the
+            # reaction calculator downstream filled the hole with
+            # `sequence_length` — 23 bp for a dummy. Whether the number is the
+            # library's or the approximation travels with it.
+            'size': supplied_in.size,
+            'size_recorded': supplied_in.recorded,
             'lab_source': part.lab_source if hasattr(part, 'lab_source') else None,
             'contributor': part.contributor if hasattr(part, 'contributor') else None,
             'description': part.description,

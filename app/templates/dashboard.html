@@ -456,7 +456,8 @@ function openSavedReaction(item, rxIndex) {
     level: rx.level || '2',
     enzyme: rx.enzyme || '',
     fragments: (rx.fragments || []).map(f => ({
-      name: f.name, size: f.size || 0, role: f.role === 'vector' ? 'vector' : 'insert',
+      name: f.name, size: f.size || null, size_recorded: f.size_recorded,
+      role: f.role === 'vector' ? 'vector' : 'insert',
     })),
   };
   try {

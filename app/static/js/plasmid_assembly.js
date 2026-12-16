@@ -566,14 +566,23 @@ function showConcentrationForm(assemblyResult) {
         if (parts.length > 0) {
             parts.forEach((part, pi) => {
                 const insertSize = part.sequence_length || part.length || 0;
-                const defaultPlasmidSize = part.size || (insertSize > 0 ? insertSize + 2500 : 3000);
+                // The server resolves the plasmid size (one rule, in
+                // services/plasmid_size.py) and says whether it is the
+                // library's or an estimate. No second copy of that rule here:
+                // the two drifted apart, and a blank asks the person for the
+                // number rather than inventing one.
+                const defaultPlasmidSize = part.size || '';
+                const sizeNote = !part.size
+                    ? 'plasmid size not on record — enter it'
+                    : (part.size_recorded === false ? 'estimated plasmid size' : '');
                 const partType = part.part_type || 'Unknown';
 
                 fragmentRows += `
                     <div class="conc-row">
                         <div class="conc-name-col">
                             <strong>${escapeHtml(part.part_name || 'Part ' + (pi+1))}</strong>
-                            <span class="conc-meta">${escapeHtml(formatPartTypeLabel(partType))} · insert: ${insertSize} bp</span>
+                            <span class="conc-meta">${escapeHtml(formatPartTypeLabel(partType))} · insert: ${insertSize} bp${
+                                sizeNote ? ' · ' + escapeHtml(sizeNote) : ''}</span>
                         </div>
                         <div class="conc-input-col">
                             <div class="conc-field-pair">
@@ -682,7 +691,12 @@ function generateReactionMix(assemblyResult, useDefault) {
         const concInput = document.getElementById(`conc-part-conc-${i}`);
         const size = parseFloat(sizeInput.value);
         const conc = useDefault ? 100 : parseFloat(concInput.value);
-        
+
+        if (!size || size <= 0) {
+            alert('Enter the whole plasmid size (bp) for every part — it is what the mix is calculated from.');
+            sizeInput.focus();
+            return;
+        }
         if (!useDefault && (!conc || conc <= 0)) {
             alert('Please enter all part concentrations.');
             concInput.focus();
@@ -953,19 +967,22 @@ async function saveManualAssemblyToDashboard(result, enzyme, levelLabel, btn) {
         const parts = cassette.parts_metadata || [];
         if (parts.length) {
             parts.forEach(part => {
-                const plasmidSize = part.size
-                    || ((part.sequence_length || part.length || 0) >= 2000
-                        ? (part.sequence_length || part.length)
-                        : (part.sequence_length || part.length || 0) + 2500);
+                // The plasmid size as the server resolved it; null rather
+                // than a locally invented number when it has none.
                 fragments.push({
                     name: part.part_name || 'Part',
-                    size: plasmidSize,
+                    size: part.size || null,
+                    size_recorded: part.size_recorded,
                     role: 'insert',
                 });
             });
         } else {
+            // A cassette with no parts snapshot: its own assembled length is
+            // the insert, so the plasmid is unknown and is left to be filled
+            // in rather than guessed here.
             const cl = cassette.length || (cassette.assembled_sequence ? cassette.assembled_sequence.length : 0);
-            fragments.push({ name: cassette.name, size: cl >= 2000 ? cl : cl + 2500, role: 'insert' });
+            fragments.push({ name: cassette.name, size: cl || null,
+                             size_recorded: false, role: 'insert' });
         }
     });
 

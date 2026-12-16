@@ -83,9 +83,61 @@ class FinalPlasmid:
             'assembled_sequence': self.assembled_sequence,
             'size': self.size,
             'features': self.features,
-            'metadata': self.metadata,
+            'metadata': self._metadata_with_plasmid_sizes(),
             'created_at': self.created_at.isoformat()
         }
+
+    def _metadata_with_plasmid_sizes(self) -> Optional[Dict[str, Any]]:
+        """
+        The stored metadata, with every reaction fragment's size re-resolved.
+
+        The assembly strategy is frozen into the record at assembly time, so
+        plasmids built before this was fixed carry a dummy's 23 bp insert
+        length where the calculator expects its whole plasmid — and they would
+        carry it for ever, because nothing rewrites a stored strategy. The
+        number is worked out again on the way out, from the part if it is still
+        in the library. The record itself is left alone: this is a read.
+        """
+        metadata = self.metadata
+        if not isinstance(metadata, dict):
+            return metadata
+
+        strategy = metadata.get('moclo_strategy')
+        if not isinstance(strategy, dict) or not strategy.get('fragments'):
+            return metadata
+
+        from app.services.plasmid_size import looks_plasmid_sized
+
+        # The common case, and the one the plasmid list asks for over and over:
+        # every fragment is already sized as a plasmid, so there is nothing to
+        # work out and nothing to look up.
+        def _settled(fragment):
+            if not isinstance(fragment, dict):
+                return True
+            size = fragment.get('size')
+            return isinstance(size, int) and looks_plasmid_sized(size)
+
+        if all(_settled(f) for f in strategy['fragments']):
+            return metadata
+
+        from app.services.plasmid_assembly import _fragment_plasmid_size
+
+        repaired = []
+        changed = False
+        for fragment in strategy['fragments']:
+            if not isinstance(fragment, dict) or fragment.get('role') == 'vector':
+                repaired.append(fragment)
+                continue
+            size, recorded = _fragment_plasmid_size(fragment)
+            if size != fragment.get('size') or 'size_recorded' not in fragment:
+                changed = True
+                fragment = {**fragment, 'size': size, 'size_recorded': recorded}
+            repaired.append(fragment)
+
+        if not changed:
+            return metadata
+        return {**metadata,
+                'moclo_strategy': {**strategy, 'fragments': repaired}}
     
     @staticmethod
     def create(

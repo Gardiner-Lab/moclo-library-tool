@@ -69,10 +69,10 @@ class Cassette:
         if self.translation_data:
             data['translation_data'] = self.translation_data
         if self.parts_metadata:
-            data['parts_metadata'] = self._parts_metadata_with_sizes()
+            data['parts_metadata'] = self.parts_metadata_with_sizes()
         return data
 
-    def _parts_metadata_with_sizes(self) -> List[Dict[str, Any]]:
+    def parts_metadata_with_sizes(self) -> List[Dict[str, Any]]:
         """
         The parts snapshot, with any missing plasmid size filled in from the
         part itself. The snapshot is frozen at assembly time, and cassettes
@@ -80,20 +80,34 @@ class Cassette:
         calculator then fell back to a guess that did not match the construct.
         Looked up only where it is missing, so a snapshot that has one is left
         exactly as it was taken.
+
+        Public, because every reader of the snapshot wants the repaired one:
+        reading `parts_metadata` raw is what put a 23 bp dummy in front of
+        someone about to pipette it. Sub-parts are repaired the same way — a
+        captured Level 0 breakdown is read as plasmid sizes too.
         """
-        parts = []
-        for entry in self.parts_metadata:
-            if isinstance(entry, dict) and not entry.get('size') and entry.get('part_id'):
-                try:
-                    from app.models.part import Part
-                    part = Part.get_by_id(entry['part_id'])
-                    size = part.plasmid_size() if part is not None else None
+        return [self._with_size(entry) for entry in self.parts_metadata]
+
+    @staticmethod
+    def _with_size(entry: Any) -> Any:
+        if not isinstance(entry, dict):
+            return entry
+        repaired = entry
+        if not repaired.get('size') and repaired.get('part_id'):
+            try:
+                from app.models.part import Part
+                part = Part.get_by_id(repaired['part_id'])
+                if part is not None:
+                    size = part.plasmid_size()
                     if size:
-                        entry = {**entry, 'size': size}
-                except Exception:  # noqa: BLE001
-                    pass
-            parts.append(entry)
-        return parts
+                        repaired = {**repaired, 'size': size,
+                                    'size_recorded': part.plasmid_size_is_recorded()}
+            except Exception:  # noqa: BLE001
+                pass
+        sub = repaired.get('sub_parts')
+        if isinstance(sub, list) and sub:
+            repaired = {**repaired, 'sub_parts': [Cassette._with_size(s) for s in sub]}
+        return repaired
     
     @staticmethod
     def create(

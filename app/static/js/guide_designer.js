@@ -802,7 +802,9 @@ function buildConstructReactions(res) {
             });
         }
         res.l2_layout.forEach(u => frags.push({
-            name: u.display_name || u.part_name, size: u.size || 0, role: 'insert',
+            // The unit's whole plasmid, as the Level 2 layout reports it.
+            name: u.display_name || u.part_name, size: u.size || null,
+            size_recorded: u.size_recorded, role: 'insert',
         }));
         reactions.push({ label: 'Level 2', level: '2', enzyme: 'BpiI', fragments: frags });
     }

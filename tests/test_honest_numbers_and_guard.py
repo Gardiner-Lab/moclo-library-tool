@@ -76,6 +76,24 @@ def test_the_rule_lives_in_exactly_one_place():
     assert offenders == [], f'the approximation is written out again in:\n' + '\n'.join(offenders)
 
 
+def test_the_browser_does_not_keep_its_own_copy_of_the_rule():
+    """
+    The guard only looked at Python, and three hand-written copies of
+    `n >= 2000 ? n : n + 2500` grew in the page scripts meanwhile. The server
+    resolves a plasmid size and says whether it is recorded; a page shows that
+    answer or asks the person, and never invents a number of its own.
+    """
+    import subprocess
+    out = subprocess.run(
+        ['grep', '-rn', '2500', '--include=*.js', '--include=*.html', 'app/'],
+        capture_output=True, text=True).stdout
+    offenders = [ln for ln in out.splitlines()
+                 if '/vendor/' not in ln
+                 and not ln.split(':', 2)[-1].strip().startswith(('//', '*', '<!--'))]
+    assert offenders == [], ('the approximation is written out again in the browser:\n'
+                             + '\n'.join(offenders))
+
+
 def test_the_model_and_the_designer_agree():
     """They used to hold separate copies of the same arithmetic."""
     from app.models.part import Part

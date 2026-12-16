@@ -121,6 +121,82 @@ def _chain_cassettes(cassettes: List[Cassette]) -> Cassette:
     )
 
 
+def _fragment_plasmid_size(row: Dict[str, Any]) -> Tuple[Optional[int], bool]:
+    """
+    The bp a reaction fragment is dosed on: the whole plasmid, and whether that
+    is a number the library holds.
+
+    A snapshot taken after this fix carries both. An older one carries neither,
+    so the part is looked up again; failing that, the insert is approximated
+    through the one rule in `services/plasmid_size.py` rather than used as if
+    it were the plasmid. Nothing here falls back to the insert length, and
+    nothing falls back to 0 — a size that cannot be worked out is None, which
+    the calculator must name rather than quietly dose on.
+    """
+    from app.services.plasmid_size import (approximate_from_insert,
+                                           looks_plasmid_sized)
+
+    def _int(value):
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+
+    size = _int(row.get('size'))
+
+    # A row that says whether its size is recorded has already been through
+    # this rule, so it is taken as it stands. A row that does not is older than
+    # the fix and may be carrying an insert length where a plasmid belongs.
+    if size and 'size_recorded' in row:
+        return size, bool(row.get('size_recorded'))
+
+    part = None
+    try:
+        if row.get('part_id'):
+            part = Part.get_by_id(row['part_id'])
+        if part is None and row.get('part_name'):
+            part = _part_named(row['part_name'])
+        if part is None and row.get('name'):
+            part = _part_named(row['name'])
+    except Exception:  # noqa: BLE001
+        part = None
+    if part is not None and part.plasmid_size():
+        return part.plasmid_size(), part.plasmid_size_is_recorded()
+
+    # The part is gone from the library. A stored number that is plasmid-sized
+    # is believed; one that is not can only be an insert, and is approximated
+    # as such rather than handed to a calculator as a plasmid.
+    if size and looks_plasmid_sized(size):
+        return size, True
+
+    insert = _int(row.get('sequence_length')) or size
+    if insert:
+        return approximate_from_insert(insert), False
+
+    return None, False
+
+
+def _part_named(name: str) -> Optional[Part]:
+    """
+    The one part with this name, or None if there is not exactly one.
+
+    Strategies frozen before part ids were recorded on them identify a fragment
+    only by name; two parts sharing a name would make the match a guess, so an
+    ambiguous name resolves to nothing rather than to the wrong plasmid.
+
+    Asked of the database directly rather than by reading the whole library:
+    this runs per fragment, and the plasmid list asks it for every plasmid at
+    once.
+    """
+    from app.models.parts_database import get_parts_database
+
+    db = get_parts_database()
+    with db.get_connection() as conn:
+        rows = conn.execute(
+            "SELECT * FROM parts WHERE name = ? LIMIT 2", (name,)).fetchall()
+    return Part._from_row(rows[0]) if len(rows) == 1 else None
+
+
 def assemble_plasmid(
     backbone: Backbone,
     cassettes: List[Cassette],
@@ -290,7 +366,10 @@ def assemble_plasmid(
             'cassette_level': cassette.level,
         }
         if cassette.parts_metadata:
-            detail['parts'] = cassette.parts_metadata
+            # The repaired snapshot, not the raw one: a snapshot frozen before
+            # a part's plasmid size was recorded has none, and both this detail
+            # list and the strategy below are read as plasmid sizes.
+            detail['parts'] = cassette.parts_metadata_with_sizes()
         if cassette.translation_data:
             detail['translation'] = cassette.translation_data
         cassette_details.append(detail)
@@ -308,6 +387,10 @@ def assemble_plasmid(
     strategy_fragments = [{
         'name': backbone.name,
         'size': backbone.size,
+        # A backbone's size is the uploaded plasmid's own length, so it is
+        # always the library's own number. Said explicitly, so every row in the
+        # table answers the same question.
+        'size_recorded': bool(backbone.size),
         'role': 'vector',
         'part_type': 'Backbone',
         'overhang_5prime': getattr(backbone, 'overhang_5prime', None),
@@ -315,17 +398,23 @@ def assemble_plasmid(
         'source_vector': backbone.plasmid_id if hasattr(backbone, 'plasmid_id') else None,
     }]
     for cassette in cassettes:
-        for p in (cassette.parts_metadata or []):
+        for p in (cassette.parts_metadata_with_sizes() if cassette.parts_metadata else []):
             # Skip pure structural fillers from the insert list is NOT done here:
             # dummies/end-linkers are real plasmids the user pipettes, so they
             # belong in the reaction. Expand captured Level 0 sub-parts.
             sub = p.get('sub_parts')
             rows = sub if sub else [p]
             for r in rows:
-                size = r.get('size') or r.get('sequence_length') or 0
+                # The whole plasmid, or the approximation of it — never the
+                # insert. `or sequence_length` put a dummy's 23 bp of fusion
+                # sequence into the calculator in place of its 4,368 bp
+                # plasmid, which dosed the reaction ~190x short.
+                size, size_recorded = _fragment_plasmid_size(r)
                 strategy_fragments.append({
                     'name': r.get('part_name', 'Part'),
                     'size': size,
+                    'size_recorded': size_recorded,
+                    'part_id': r.get('part_id'),
                     'role': 'insert',
                     'part_type': r.get('part_type', ''),
                     'level': r.get('level'),

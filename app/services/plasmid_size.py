@@ -57,6 +57,34 @@ def approximate_from_insert(insert_length: int) -> int:
             else insert_length + _TYPICAL_BACKBONE)
 
 
+def looks_plasmid_sized(length: int) -> bool:
+    """
+    Whether a bare number can be a whole plasmid at all.
+
+    Below this it is an insert that must be sitting in a vector — which is how
+    a 23 bp dummy fragment is told apart from the 4,368 bp plasmid it is
+    supplied in when all that survives is one unlabelled number.
+    """
+    return length >= _PLASMID_LIKE_FROM
+
+
+def of_part(part: Any) -> PlasmidSize:
+    """
+    The same answer for anything part-shaped, Part model or not.
+
+    A `Part` already resolves this (it can reach the plasmid it links to), so
+    ask it; anything else goes through the rule below. Callers that need the
+    number for a reaction want both halves, so this returns the pair rather
+    than making each call site remember to ask twice.
+    """
+    getter = getattr(part, 'plasmid_size', None)
+    recorded = getattr(part, 'plasmid_size_is_recorded', None)
+    if callable(getter):
+        size = getter()
+        return PlasmidSize(size, bool(recorded()) if callable(recorded) else size is not None)
+    return plasmid_size(part)
+
+
 def plasmid_size(part: Any, linked_size: Optional[int] = None) -> PlasmidSize:
     """
     The size of the plasmid `part` is supplied in, and whether it is known.
