@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.30.1] - 2026-12-16
+### Fixed
+- **The assembly protocol names the enzyme you actually cut with.** Building a Level 2 plasmid on the
+  Plasmid Assembly page said *BsaI* and *Level 0 → Level 1* throughout — the enzyme tile, the reaction
+  mix's reagent row, the explanation beside it — when the reaction is a BpiI one. It did that for every
+  Level 2 assembly in every library, because the page worked the enzyme out from a field on the backbone
+  that nothing fills in: there is no box for it on the upload form, and the acceptors the tool ships with
+  do not carry it either. The volumes and masses were right throughout, so there was nothing to notice.
+  The page now shows what the server worked out from the backbone itself, which is what the plasmid's own
+  page, the notebook table and the exported GenBank file have always shown.
+- **A reaction saved to your dashboard keeps the right enzyme.** The wrong label was saved with it, so
+  re-opening that reaction weeks later set the calculator up at Level 1 with BsaI and printed a BsaI
+  protocol. Reactions saved from now on carry the enzyme and level the server determined. A reaction
+  saved before this fix still holds the old label: check it against the plasmid's own page, which was
+  always right.
+
 ## [1.30.0] - 2026-12-16
 ### Fixed
 - **The reaction calculator doses dummies and end-linkers on the whole plasmid, not the fragment.**

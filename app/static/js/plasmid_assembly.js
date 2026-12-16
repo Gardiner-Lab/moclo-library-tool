@@ -530,13 +530,33 @@ async function performAssembly() {
  * Each part exists in its own Level 0 plasmid vector. The user enters the
  * total plasmid size and concentration for each to calculate the volume needed.
  */
+/**
+ * Which enzyme this assembly uses, and between which levels — the server's
+ * answer, not a second guess at it.
+ *
+ * This was worked out here from `selectedBackbone.level === '2'`, a field that
+ * nothing ever writes: `Backbone.create()` has no `level` parameter and the
+ * upload form has no box for it, so the test was false for every backbone in
+ * every library and every Level 2 assembly was labelled BsaI — the wrong
+ * enzyme, on a protocol someone pipettes from, saved into their dashboard and
+ * reprinted by the calculator. The server decides this properly in
+ * `services/plasmid_assembly.py::_determine_moclo_level` (the level if it is
+ * recorded, else the enzyme of the backbone's sites, else a digest of the
+ * sequence itself) and sends the answer in the response this page already
+ * holds. Read it; do not re-derive it.
+ */
+function assemblyStrategy(result) {
+    const plasmid = (result && result.plasmid) || result || {};
+    return ((plasmid.metadata || {}).moclo_strategy) || {};
+}
+
+
 function showConcentrationForm(assemblyResult) {
     const content = document.getElementById('assemblyResultContent');
     const plasmid = assemblyResult.plasmid || assemblyResult;
     const plasmidName = plasmid.name || assemblyResult.name || 'Unnamed';
 
-    // Determine enzyme from backbone level
-    const enzyme = selectedBackbone && selectedBackbone.level === '2' ? 'BpiI' : 'BsaI';
+    const enzyme = assemblyStrategy(assemblyResult).enzyme;
 
     let fragmentRows = '';
 
@@ -718,9 +738,9 @@ function renderAssemblyResult(result, bbConc, partData) {
     const plasmidSize = plasmid.size || result.length || 0;
     const featureCount = (plasmid.features || []).length || result.feature_count || 0;
 
-    // Determine enzyme based on backbone
-    const enzyme = selectedBackbone && selectedBackbone.level === '2' ? 'BpiI' : 'BsaI';
-    const levelLabel = enzyme === 'BsaI' ? 'Level 0 → Level 1' : 'Level 1 → Level 2';
+    const strategy = assemblyStrategy(result);
+    const enzyme = strategy.enzyme;
+    const levelLabel = strategy.level_label;
 
     // Generate reaction mix
     const vectorFmol = 40;
@@ -939,7 +959,7 @@ function renderAssemblyResult(result, bbConc, partData) {
     // (plasmid-size fragments) so the user can revisit it and re-open the mix.
     const saveBtn = document.getElementById('saveAssemblyDashboard');
     if (saveBtn) {
-        saveBtn.addEventListener('click', () => saveManualAssemblyToDashboard(result, enzyme, levelLabel, saveBtn));
+        saveBtn.addEventListener('click', () => saveManualAssemblyToDashboard(result, strategy, saveBtn));
     }
 }
 
@@ -948,10 +968,15 @@ function renderAssemblyResult(result, bbConc, partData) {
  * user's dashboard. Mirrors the Guide Designer / plasmid-detail save so it shows
  * up in the dashboard "Saved" tab and can be re-opened in the calculator.
  */
-async function saveManualAssemblyToDashboard(result, enzyme, levelLabel, btn) {
+async function saveManualAssemblyToDashboard(result, strategy, btn) {
     const plasmid = result.plasmid || result;
     const plasmidName = plasmid.name || result.name || 'Plasmid';
-    const level = enzyme === 'BpiI' ? '2' : '1';
+    // All three from the server. The level used to be read back out of the
+    // enzyme, so a mislabelled reaction was saved mislabelled and re-opened
+    // that way in the calculator weeks later.
+    const enzyme = strategy.enzyme;
+    const levelLabel = strategy.level_label;
+    const level = strategy.moclo_level != null ? String(strategy.moclo_level) : '';
 
     // Build the reaction fragment list using PLASMID sizes (what the calculator
     // needs): backbone as the acceptor vector + each Level 0/1 part as an insert.
